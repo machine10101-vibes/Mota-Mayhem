@@ -2123,6 +2123,32 @@ function actBuyWarehouse() {
   return true;
 }
 
+// World-space status meters: shared geometry, one small meter per occupied station.
+const processingBarGeo = new THREE.PlaneGeometry(0.46, 0.065);
+const processingBackMat = new THREE.MeshBasicMaterial({ color: 0x172126, depthTest: true });
+const processingColors = [0x60bfff, 0x76ef91, 0xffb44c, 0xff6464, 0xc7a0ff].map(color => new THREE.MeshBasicMaterial({ color }));
+function processingMeter(station, progress, status, visible) {
+  if (!station.meter && !visible) return;
+  if (!station.meter) {
+    const group = new THREE.Group();
+    const back = new THREE.Mesh(processingBarGeo, processingBackMat);
+    const fill = new THREE.Mesh(processingBarGeo, processingColors[0]);
+    fill.position.z = 0.003;
+    group.add(back, fill);
+    station.mesh.parent.add(group);
+    station.meter = { group, fill };
+  }
+  const { group, fill } = station.meter;
+  group.visible = visible;
+  if (!visible) return;
+  group.position.copy(station.mesh.position);
+  group.position.y += station.nug ? 0.65 : 0.48;
+  group.quaternion.copy(camera.quaternion);
+  const p = Math.max(0.02, Math.min(1, progress));
+  fill.scale.x = p;
+  fill.position.x = -0.23 * (1 - p);
+  fill.material = processingColors[status];
+}
 function updateShed(dt) {
   const shed = world?.shed;
   if (!shed) return;
@@ -2134,10 +2160,12 @@ function updateShed(dt) {
   shed.roof.visible = !(shed.open && (shed.contains(P.x, P.z) || nearDoor));
   for (const h of shed.hooks) {
     const it = h.item;
-    if (!it) continue;
+    if (!it) { processingMeter(h, 0, 0, false); continue; }
     if (it.dry < 1) {
+      const wasDry = it.dry;
       it.t += dt;
       it.dry = Math.min(1, it.t / DRY_TIME);
+      if (wasDry < 1 && it.dry >= 1) { toast('DRYING COMPLETE — READY TO JAR', 'good'); markDirty(); }
     } else {
       it.hold += dt;
       if (it.hold > HANG_GRACE && !it.dropped) {
@@ -2149,10 +2177,11 @@ function updateShed(dt) {
     const sway = Math.sin(cam.t * 1.6 + h.x) * 0.04;
     h.mesh.rotation.z = sway;
     h.mesh.scale.setScalar(1.2 + 0.35 * (1 - it.dry));
+    processingMeter(h, it.dry, it.dropped ? 3 : it.dry >= 1 ? 1 : 0, !shed.roof.visible);
   }
   for (const j of shed.cureJars) {
     const it = j.item;
-    if (!it || it.sealed) continue;
+    if (!it || it.sealed) { processingMeter(j, 0, 0, false); continue; }
     it.t += dt;
     it.cure = Math.min(1, it.t / CURE_TIME);
     if (it.cure >= 0.4 && it.cure < 0.62 && !it.burped && !it.missed) it.needsBurp = true;
@@ -2162,7 +2191,11 @@ function updateShed(dt) {
       if (applyGradeDrop(it)) toast('MISSED THE BURP — GRADE DROPPED');
       markDirty();
     }
+    const urgent = it.needsBurp && !it.burped && !it.missed;
+    j.mesh.scale.setScalar(1.4 + (urgent ? 0.08 * (1 + Math.sin(cam.t * 6)) : 0));
+    processingMeter(j, it.cure, it.missed ? 3 : urgent ? 2 : it.burped ? 1 : 4, !shed.roof.visible);
     if (it.cure >= 1) {
+      processingMeter(j, 0, 0, false);
       it.sealed = true;
       const grade = it.grade;
       state.jars[grade] = (state.jars[grade] | 0) + 1;
