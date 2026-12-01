@@ -250,3 +250,10 @@ test('plant and task prompts expose simple actionable feedback', () => {
   assert.ok(main.includes('HARVEST · ${gradeOf(d)}'));
   assert.ok(main.includes('ALL CAUGHT UP — EXPLORE OR CHECK YOUR HARVEST GOAL'));
 });
+
+
+test('postharvest stations explain progress and capacity', () => {
+  assert.ok(main.includes('TO OVERDRY'));
+  assert.ok(main.includes('JARS FULL'));
+  assert.ok(main.includes('CURED — READY TO SELL'));
+});

@@ -1430,12 +1430,12 @@ function actStation(f) {
       return true;
     }
     if (h.item.dry < 1) {
-      toast('STILL DRYING');
+      toast(`DRYING ${Math.round(h.item.dry * 100)}% — NOT READY YET`);
       return true;
     }
     const slot = shed.cureJars.find((j) => !j.item);
     if (!slot) {
-      toast('CURE JARS ARE FULL');
+      toast('CURE JARS FULL — WAIT FOR A BATCH TO FINISH');
       return true;
     }
     slot.item = { grade: h.item.grade, grams: gramsFor(h.item.grade), strain: h.item.strain || 'bd', t: 0, cure: 0, burped: false, missed: false, needsBurp: false, sealed: false };
@@ -1443,7 +1443,7 @@ function actStation(f) {
     h.item = null;
     h.mesh.visible = false;
     P.cool = 0.4;
-    toast('JARRED — BURP IT WHILE IT CURES', 'good');
+    toast(`${slot.item.grade} JARRED — WATCH FOR BURP PROMPT`, 'good');
     updateHud();
     markDirty();
     return true;
@@ -2167,7 +2167,7 @@ function updateShed(dt) {
       const grade = it.grade;
       state.jars[grade] = (state.jars[grade] | 0) + 1;
       syncCuredGrams();
-      toast(`+${gramsFor(grade)}G  ${grade} CURED`, 'good');
+      toast(`+${gramsFor(grade)}G ${grade} CURED — READY TO SELL`, 'good');
       j.mesh.visible = false;
       j.item = null;
       updateHud();
@@ -3035,9 +3035,10 @@ function stationUi(st, actLbl) {
     const bud = state.wet[0];
     if (!it && bud && !bud.trimmed) return { text: `${actLbl}  HAND TRIM ${bud.grade}`, btn: 'TRIM' };
     if (!it) return { text: bud ? `${actLbl}  HANG ${bud.grade}` : 'HARVEST FIRST', btn: bud ? 'HANG' : 'ACT' };
-    if (it.dry < 1) return { text: `DRYING ${Math.round(it.dry * 100)}%  ${it.grade}`, btn: 'ACT' };
+    if (it.dry < 1) return { text: `DRYING ${Math.round(it.dry * 100)}% · ${it.grade}`, btn: 'ACT' };
+    if (!world.shed.cureJars.some((j) => !j.item)) return { text: `DRY · ${it.grade} · JARS FULL`, btn: 'ACT' };
     const left = Math.max(0, Math.ceil(HANG_GRACE - (it.hold || 0)));
-    return { text: `${actLbl}  JAR ${it.grade} · ${left}s`, btn: 'JAR' };
+    return { text: `${actLbl}  JAR ${it.grade} · ${left > 0 ? `${left}s TO OVERDRY` : 'DRY READY'}`, btn: 'JAR' };
   }
   if (st.kind === 'jar') {
     const it = st.ref.item;
@@ -3045,7 +3046,7 @@ function stationUi(st, actLbl) {
     if (it?.needsBurp && !it.burped && !it.missed) return { text: (it?.cure || 0) <= 0.46 ? `${actLbl}  BURP NOW · PERFECT WINDOW` : `${actLbl}  BURP JAR`, btn: 'BURP' };
     if (it?.missed) return { text: `BURP MISSED · CURING ${pct}%`, btn: 'ACT' };
     if (!it?.burped && (it?.cure || 0) >= 0.2) return { text: `CURING ${pct}% · BURP SOON`, btn: 'ACT' };
-    return { text: `CURING ${pct}%`, btn: 'ACT' };
+    return { text: `CURING ${pct}% · ${it?.grade || ''}${it?.burped ? ' · BURPED' : ''}`, btn: 'ACT' };
   }
   if (st.kind === 'mother') {
     const mom = st.ref;
