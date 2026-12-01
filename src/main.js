@@ -2611,7 +2611,7 @@ function updateTasks() {
   if (!rows.length) {
     const li = document.createElement('li');
     li.className = 'idle';
-    li.textContent = 'NOTHING TO DO';
+    li.textContent = 'ALL CAUGHT UP — EXPLORE OR CHECK YOUR HARVEST GOAL';
     list.appendChild(li);
     return;
   }
@@ -2619,7 +2619,7 @@ function updateTasks() {
     const li = document.createElement('li');
     if (row.rank <= 1) li.className = 'hot';
     const verb = document.createElement('b');
-    verb.textContent = row.verb;
+    verb.textContent = `${row === rows[0] ? 'NEXT: ' : ''}${row.verb}`;
     const detail = document.createElement('span');
     detail.textContent = taskPlace(row.places);
     li.append(verb, detail);
@@ -2915,13 +2915,13 @@ function updateTarget() {
     btn = 'WATER';
   } else if (d.state === 'ripening') {
     const band = trichomeBand(d.ripe || 0);
-    text = `${actLbl}  HARVEST — ${band.label}`;
+    text = `${actLbl}  HARVEST — ${band.label} · ${gradeOf(d)}`;
     btn = band.pick ? 'PICK' : band.id === 'amber' ? 'LATE' : 'EARLY';
   } else if (d.state === 'ready') {
-    text = `${actLbl}  HARVEST`;
+    text = `${actLbl}  HARVEST · ${gradeOf(d)}`;
     btn = 'PICK';
   } else if (d.water <= 0.7) {
-    text = `${actLbl}  WATER`;
+    text = `${actLbl}  WATER · ${Math.round(Math.max(0, d.water) * 100)}%`;
     btn = 'WATER';
   } else if (nextTrain(d) === 'top') {
     text = `${actLbl}  TOP`;
@@ -2939,7 +2939,7 @@ function updateTarget() {
     text = `${actLbl}  BLOOM FEED`;
     btn = 'FEED';
     } else {
-    text = canopyDone(d) ? 'CANOPY SET' : 'WELL WATERED';
+    text = `${canopyDone(d) ? 'CANOPY SET' : 'WELL WATERED'} · ${Math.round(growAmount(d) * 100)}% GROWN`;
   }
   setActLabel(btn);
   setPrompt(text);
