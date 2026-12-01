@@ -257,3 +257,12 @@ test('postharvest stations explain progress and capacity', () => {
   assert.ok(main.includes('JARS FULL'));
   assert.ok(main.includes('CURED — READY TO SELL'));
 });
+
+
+test('processing stations show and clear world-space meters', () => {
+  assert.ok(main.includes('function processingMeter('));
+  assert.ok(main.includes('processingMeter(h, it.dry'));
+  assert.ok(main.includes('processingMeter(j, it.cure'));
+  assert.ok(main.includes('processingMeter(j, 0, 0, false)'));
+  assert.ok(main.includes('DRYING COMPLETE — READY TO JAR'));
+});
