@@ -322,7 +322,8 @@ function setTouchUI(on) {
   touchUI = on;
   document.body.classList.toggle('touch-ui', on);
   if (on && state.mode === 'play') $('touch').classList.remove('hidden');
-  else if (!on) $('touch').classList.add('hidden');
+  else $('touch').classList.add('hidden');
+  if (!on) { stick.x = 0; stick.y = 0; stick.run = false; stick.cam = 0; }
 }
 
 let walletSession = null;
@@ -364,6 +365,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => {
   keys.clear();
+  pressed.clear();
   stick.x = 0;
   stick.y = 0;
   stick.run = false;
@@ -375,6 +377,7 @@ const cam = { yaw: 0, yawT: 0, pitch: 0.85, dist: 30, distT: 28, target: new THR
 addEventListener(
   'wheel',
   (e) => {
+    if (state.mode !== 'play' || uiTarget(e.target)) return;
     cam.distT = THREE.MathUtils.clamp(cam.distT + Math.sign(e.deltaY) * 2.2, 12, 72);
   },
   { passive: true }
@@ -411,7 +414,7 @@ function forChanged(e, fn) {
 }
 
 function uiTarget(el) {
-  return !!el?.closest?.('#touch, #hud, #dress, #shop, #enterprise, #settings, #strains, .title-actions, .wallet-box, button, .tbtn');
+  return !!el?.closest?.('#touch, #hud, #inv, #welcome, #weather-forecast, #dress, #shop, #enterprise, #settings, #strains, .title-actions, .wallet-box, button, .tbtn');
 }
 
 function onCamDown(e) {
@@ -4779,7 +4782,8 @@ function renderShop() {
     btn.type = 'button';
     btn.className = 'tbtn';
     btn.dataset.buy = item.id;
-    btn.textContent = state.mota >= item.cost ? 'BUY' : 'NEED';
+    btn.textContent = state.mota >= item.cost ? 'BUY' : `NEED ${item.cost - state.mota}`;
+    btn.setAttribute('aria-label', `${item.name}: ${item.cost} MOTA`);
     row.append(name, cost, btn);
     root.append(row);
   }
@@ -4806,12 +4810,12 @@ function closeShop() {
 function buySupply(id) {
   const item = SUPPLIES.find((s) => s.id === id);
   if (!item) return;
-  if (state.mota < item.cost) return toast(`NEED ${item.cost} MOTA`);
+  if (state.mota < item.cost) return toast(`NEED ${item.cost - state.mota} MORE MOTA`);
   state.mota -= item.cost;
   if (item.kind === 'seed') state.seeds[item.strain] = (state.seeds[item.strain] | 0) + item.n;
   else if (item.kind === 'nutrient') state.nutrients += item.n;
   else state.cubes += item.n;
-  toast(`${item.name} BOUGHT`, 'good');
+  toast(`${item.name} ×${item.n} BOUGHT — ${state.mota} MOTA LEFT`, 'good');
   updateHud();
   renderShop();
   markDirty();
