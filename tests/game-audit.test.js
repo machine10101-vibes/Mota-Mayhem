@@ -235,3 +235,11 @@ test('seasonal climates affect outdoor plants and buyer pricing while indoor roo
   assert.ok(!css.includes('.season[data-season="summer"]'));
   assert.ok(css.includes('.weather[data-weather="frost"]'));
 });
+
+
+test('menu scrolling and shop feedback stay isolated and clear', () => {
+  assert.ok(main.includes("if (state.mode !== 'play' || uiTarget(e.target)) return;"));
+  assert.ok(main.includes('pressed.clear();'));
+  assert.ok(main.includes('MORE MOTA'));
+  assert.ok(main.includes('MOTA LEFT'));
+});
