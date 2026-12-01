@@ -243,3 +243,10 @@ test('menu scrolling and shop feedback stay isolated and clear', () => {
   assert.ok(main.includes('MORE MOTA'));
   assert.ok(main.includes('MOTA LEFT'));
 });
+
+
+test('plant and task prompts expose simple actionable feedback', () => {
+  assert.ok(main.includes('GROWN'));
+  assert.ok(main.includes('HARVEST · ${gradeOf(d)}'));
+  assert.ok(main.includes('ALL CAUGHT UP — EXPLORE OR CHECK YOUR HARVEST GOAL'));
+});
