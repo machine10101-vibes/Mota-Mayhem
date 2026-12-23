@@ -250,11 +250,18 @@ function buildPot(big) {
   const m = new VoxelModel();
   const r = big ? 7 : 5;
   const h = big ? 9 : 7;
-  m.box(-r - 3, 0, -r - 3, r + 3, 2, r + 3, 0x6e3b2c, 0.03);
-  m.box(-r - 2, 2, -r - 2, r + 2, 3, r + 2, 0x8a4e38, 0.03);
-  m.box(-r, 2, -r, r, h, r, (x, y) => (y % 3 === 0 ? 0xb85c34 : 0xc2653a), 0.05);
-  m.box(-r - 1, h, -r - 1, r + 1, h + 2, r + 1, 0xd2754a, 0.04);
-  m.box(-r + 1, h + 2, -r + 1, r - 1, h + 3, r - 1, 0x4b3424, 0.05);
+  for (let y = 0; y < h + 3; y++) {
+    const radius = y < 2 ? r + 2.5 : y < h ? r - 1 + y / h * 1.4 : r + 1.5;
+    for (let x = -r - 3; x < r + 3; x++) for (let z = -r - 3; z < r + 3; z++) {
+      const d = Math.hypot(x + 0.5,z + 0.5);
+      if (d > radius) continue;
+      const rim = y >= h;
+      let col = y < 2 ? 0x61352b : rim ? 0xe99659 : y === h-2 ? 0x8c4636 : 0xb85e39;
+      if (rim && d < r) col = hash3(x,y,z) > 0.84 ? 0x886340 : 0x412b21;
+      if (y === 1 && d > r + 1) col = 0xb97746;
+      m.set(x, y, z, col, 0.05);
+    }
+  }
   return m;
 }
 
@@ -377,6 +384,10 @@ function buildNftTube() {
   for (const cx of centers) {
     m.box(cx - 3, R * 2 - 1, -3, cx + 4, R * 2 + 2, 4, 0x1c2918, 0.03);
     addRootCube(m, cx, R * 2 + 1, 0);
+    m.box(cx-4,4,4,cx+4,7,5,0x235266);
+    m.box(cx-3,5,5,cx+2,6,6,0x5ef4d8);
+    m.set(cx+3,5,5,0xffad50);
+    for (const side of [-4,4]) m.box(cx+side,6,-3,cx+side+1,10,4,0x3d797d);
   }
   for (const lx of [x0 + 8, -2, x1 - 10]) m.box(lx, -5, -1, lx + 2, 1, 2, 0x8d9398, 0.03);
   return { model: m, centers };
@@ -480,6 +491,21 @@ function buildHouseInterior(group, colliders, cutaway) {
   paintWall(m, 'CLONE', vx(0), 36, vx(zBack) - 1, 2, 0x145e6a);
   paintWall(m, 'VEG', vx(11), 36, vx(zBack) - 1, 2, 0xf3e7b0);
   m.box(vx(9.6), 12, vx(-20.3), vx(12.4), 13, vx(-19.6), 0x3a4038, 0.02);
+  // Recess the hydroponic trays into two dark service strips.
+  for (const z of [-342, -306]) {
+    m.box(-42, 11, z-8, 54, 12, z+8, 0x304854);
+    for (const edge of [-8,7]) m.box(-42, 11, z+edge, 54, 12, z+edge+1, 0x45d5bd);
+    for (let x = -40; x < 54; x += 4) m.box(x, 11, z-6, x+1, 12, z+6, 0x53707b);
+  }
+  // Equipment housings flank the rear sign. The viewing side stays open.
+  for (const x of [-41, 27]) {
+    m.box(x, 16, -372, x+14, 45, -369, 0x2e4d5c);
+    m.box(x+1, 22, -369, x+13, 43, -368, 0x163342);
+    for (let j = 0; j < 5; j++) {
+      m.box(x+2, 24+3*j, -368, x+5+(j*7)%8, 25+3*j, -367, j===3 ? 0xecc771 : 0x72e5d4);
+    }
+    m.box(x+2, 17, -369, x+12, 19, -368, 0x7bbdc0);
+  }
   // Feed pipes terminate at the ends of the two existing tube rows.
   m.box(-54, 15, -342, -52, 17, -306, 0x2c677a);
   for (const z of [-342, -307]) {
@@ -487,7 +513,7 @@ function buildHouseInterior(group, colliders, cutaway) {
     m.box(-47, 14, z - 1, -44, 19, z + 3, 0xc88849);
   }
   place(group, m, 1 / S, 0, 0, 0);
-  for (const x of [-14.6, 0.1, 14.4]) place(group, buildSconce(), 1 / S, x, 1.55, -22.55);
+  for (const x of [-14.6, 14.4]) place(group, buildSconce(), 1 / S, x, 1.55, -22.55);
   place(group, buildLightStand(), 1 / S, 6.35, 0.75, -16.35);
   place(group, buildWateringCan(), 1 / S, -6.4, 0.75, -16.55);
 
@@ -666,6 +692,27 @@ function buildLoft(group, push) {
     m.box(x, y1 + 18 + h, z0 + 6, x + 1, y1 + 20 + h, z0 + 7, 0x76f8cc);
     m.box(x, y1 + 18 - h, z0 + 6, x + 1, y1 + 20 - h, z0 + 7, 0xd2a2fc);
   }
+  // Lab stations use violet and mint bands matching the helix on the wall.
+  for (const side of [-1, 1]) {
+    const cx = side * 42;
+    const accent = side < 0 ? 0x65dccc : 0xc497ed;
+    for (const cz of [-345, -302]) {
+      for (let i = -14; i <= 14; i++) for (let j = -14; j <= 14; j++) {
+        const radius = Math.max(Math.abs(i), Math.abs(j), (Math.abs(i) + Math.abs(j)) * 0.68);
+        if (radius > 14) continue;
+        const col = radius < 10 ? 0x20313f : radius < 11 ? 0x9bbac1
+          : radius < 13 ? 0x294350 : Math.abs(i*j) > 56 ? accent : 0x3a5b6c;
+        m.set(cx+i, y1-1, cz+j, col, 0.01);
+      }
+      for (const d of [-11,11]) m.box(cx+d-1,y1-1,cz-2,cx+d+1,y1,cz+3,accent);
+    }
+    for (let z = -355; z < -279; z++) {
+      m.set(side*61, y1-1, z, 0x20303a);
+      m.set(side*62, y1-1, z, z%12 ? accent : 0x1e3442);
+    }
+    m.box(cx-2,y1+1,z0+5,cx+2,y1+34,z0+7,0x182e40);
+    m.box(cx-1,y1+19,z0+7,cx+1,y1+32,z0+8,accent);
+  }
   paintFlat(m, 'VEG', vx(-10.4), vx(-16.15), y1, 2, 0xf3e7b0);
   paintFlat(m, 'BREED', vx(0), vx(-16.15), y1, 2, 0xc6f56a);
   paintFlat(m, 'SHOP', vx(11.2), vx(-16.15), y1, 2, 0xc6f56a);
@@ -689,7 +736,7 @@ function buildLoft(group, push) {
   });
   place(upper, buildLightStand(), 1 / S, -6.3, LOFT.y, -16.45);
   place(upper, buildLightStand(), 1 / S, 4.4, LOFT.y, -16.45);
-  for (const x of [-14.8, -0.2, 14.2]) place(upper, buildSconce(), 1 / S, x, LOFT.y + 0.85, -22.4);
+  for (const x of [-14.8, 14.2]) place(upper, buildSconce(), 1 / S, x, LOFT.y + 0.85, -22.4);
 
   const computer = { x: 11.6, z: -20.15, floorY: LOFT.y };
   place(upper, buildComputer(), 1 / S, computer.x, LOFT.y, -21.35);
@@ -698,7 +745,16 @@ function buildLoft(group, push) {
   labBench.box(-20, 0, -8, 20, 13, 8, (x, y) => (y % 4 === 0 ? 0x6e5030 : 0x8a5e36), 0.03);
   labBench.box(-22, 13, -10, 22, 16, 10, 0x3b5140, 0.02);
   labBench.box(-12, 16, -7, 12, 25, -5, 0x243b35, 0.02);
-  labBench.box(-10, 18, -4, 10, 23, -3, 0x86d8b4, 0.01);
+  labBench.box(-10, 17, -5, 10, 24, -4, 0x102b41, 0.01);
+  for (let u = -9; u <= 9; u++) {
+    labBench.set(u, 20+Math.round(2*Math.sin(u*0.5)), -4, 0x6cfae1, 0);
+    labBench.set(u, 20-Math.round(2*Math.sin(u*0.5)), -4, 0xe8a7ff, 0);
+  }
+  for (const side of [-1,1]) {
+    const x = side*16;
+    labBench.box(x-4,16,-1,x+5,18,5,0x293748);
+    labBench.box(x-4,8,9,x+4,10,10,side<0 ? 0x6ef0dc : 0xd59dfa);
+  }
   labBench.box(-3, 16, 0, 3, 19, 5, 0xc6f56a, 0.02);
   labBench.box(-21, 4, 8, 21, 14, 9, 0x16363d);
   paintWall(labBench, 'DNA', 0, 8, 9, 1, 0x97f1c4);
@@ -779,6 +835,13 @@ function buildWarehouseParts() {
     if (Math.abs(z) === 14 || Math.abs(z) === 24) return 0xe8b558;
     return 0x71808b;
   }, 0.03);
+  // Recessed aisle grates, alternating safety stripes, and perimeter conduits.
+  for (const sign of [-1, 1]) {
+    for (let x = -56; x < 52; x++) {
+      for (const z of [15,16,22,23]) shell.set(x, 1, sign*z, (x+sign*z+120)%8 < 4 ? 0xf4b547 : 0x273746);
+      for (let z = 17; z < 22; z++) shell.set(x, 1, sign*z, x%3 ? 0x3f525f : 0x91a5aa);
+    }
+  }
   const stripe = (x, y, z) => (y > 6 && y < 10 ? 0x2f7f4a : metal(x, y, z));
   shell.box(-hx, 0, -hz, -hx + 3, H, hz, stripe, 0.03);
   shell.box(hx - 3, 0, -hz, hx, H, hz, stripe, 0.03);
@@ -799,12 +862,21 @@ function buildWarehouseParts() {
       shell.box(cx - 5, 7, lz - 5, cx + 5, 9, lz + 5, 0x493527);
       shell.box(cx - 2, 6, lz + 8, cx + 2, 7, lz + 9, 0x63edd8);
     }
-    for (const x of [-48, 41]) {
-      shell.box(x, 6, lz - 1, x + 2, 41, lz + 2, 0x394a55);
-      shell.box(x - 1, 33, lz - 2, x + 3, 35, lz + 3, 0xc78c3a);
+    for (let x = -48; x < 43; x += 6) {
+      shell.box(x, 3, lz+9, x+3, 5, lz+10, 0x192e39);
+      shell.box(x, 6, lz-8, x+3, 7, lz-7, 0x53707b);
     }
-    shell.box(-48, 39, lz - 2, 43, 41, lz + 3, 0x34434b);
-    for (let x = -44; x < 40; x += 9) shell.box(x, 40, lz - 2, x + 6, 41, lz + 3, 0x89959d);
+    for (const x of [-48, 41]) {
+      shell.box(x, 6, lz - 9, x + 2, 43, lz - 6, 0x394a55);
+      shell.box(x - 1, 33, lz - 10, x + 3, 35, lz - 5, 0xc78c3a);
+    }
+    shell.box(-48, 41, lz - 9, 43, 43, lz - 5, 0x243749);
+    for (const x of [-42, -4, 35]) {
+      shell.box(x-6, 39, lz-9, x+6, 42, lz-5, 0x536976);
+      shell.box(x-4, 42, lz-9, x+4, 44, lz-5, 0x233743);
+      for (let i = -3; i <= 3; i += 2) shell.box(x+i,44,lz-9,x+i+1,45,lz-5,0xaac5c9);
+    }
+    for (let x = -44; x < 40; x += 9) shell.box(x, 42, lz - 9, x + 6, 43, lz - 5, 0x89959d);
   }
   for (let x = -75; x < hx; x += 24) {
     shell.box(x, 3, -hz + 3, x + 3, H, -hz + 6, 0x384b56);
@@ -815,10 +887,37 @@ function buildWarehouseParts() {
   roof.box(-hx - 3, H - 1, -hz - 3, hx + 3, H + 2, hz + 3, 0x3a4450, 0.03);
   roof.box(-hx - 1, H + 2, -3, hx + 1, H + 5, 3, 0x2f7f4a, 0.02);
   for (let x = -hx; x <= hx; x += 18) roof.box(x, H - 4, -hz, x + 2, H, hz, 0x2c3540, 0.02);
+  // Two photovoltaic arrays, cable raceways and paired rooftop exhaust units.
+  for (let x = -hx; x < hx; x += 8) roof.box(x,H+2,-hz,x+1,H+3,hz,0x566675);
+  for (const z of [-56,9]) {
+    for (let x = -69; x < 42; x += 28) {
+      roof.box(x,H+3,z,x+26,H+5,z+48,0x91a6b0);
+      roof.box(x+1,H+4,z+1,x+25,H+5,z+47,(i,y,k) => {
+        if ((i-x)%6 === 1 || (k-z)%8 === 0) return 0x537294;
+        return mix(0x122844, 0x295788, (k-z) / 48);
+      },0.025);
+      roof.box(x,H+2,z+3,x+26,H+3,z+5,0x26323e);
+      roof.box(x,H+2,z+43,x+26,H+3,z+45,0x26323e);
+    }
+  }
+  for (const cz of [-32,32]) {
+    roof.box(49,H+3,cz-15,79,H+11,cz+15,0x829398);
+    roof.box(48,H+11,cz-16,80,H+12,cz+16,0xc6d3cd);
+    for (let x = -13; x <= 13; x++) for (let z = -13; z <= 13; z++) {
+      const r = Math.hypot(x,z);
+      if (r > 13) continue;
+      const blade = Math.sin(Math.atan2(z,x)*6+r*0.28) > 0;
+      roof.set(64+x,H+12,cz+z,r>11 || r<3 ? 0x566673 : blade ? 0x324455 : 0x192839);
+      if (x%4 === 0 || z%4 === 0) roof.set(64+x,H+13,cz+z,0x83949c);
+    }
+  }
   const bulbs = new VoxelModel();
   for (const lz of [-38, 0, 38]) {
-    bulbs.box(-46, 37, lz - 2, 40, 39, lz + 3, 0xffffff, 0);
-    bulbs.box(-45, 41, lz, 40, 42, lz + 1, 0xffffff, 0);
+    bulbs.box(-46, 39, lz-6, 40, 41, lz-4, 0xffffff, 0);
+    for (const x of [-42, -4, 35]) {
+      bulbs.box(x-5, 38, lz-8, x+5, 39, lz-4, 0xffffff, 0);
+      bulbs.box(x-3, 4, lz+9, x+3, 5, lz+10, 0xffffff, 0);
+    }
   }
   const sw = new VoxelModel();
   sw.box(-80, 14, 22, -77, 24, 28, 0x2c322c, 0.02);

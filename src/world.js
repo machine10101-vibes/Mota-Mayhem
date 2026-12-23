@@ -1,9 +1,10 @@
+import { gardenFlowers } from './garden.js';
 import * as THREE from 'three';
 import { VoxelModel, hash3, mulberry, noise2, shade, mix, toMesh, toChunkedMeshes, voxelMaterial } from './voxel.js';
-import { buildHangNug, PVS } from './plants.js';
+import { PVS } from './plants.js';
 import { attachEstate, HOUSE, LOFT } from './estate.js';
 import { attachDressing } from './dressing.js';
-import { STRAIN_IDS } from './strains.js';
+import { harvestGeometry, plantMaterial } from './living-plant.js';
 
 export const YARD = { x: 20, z: 14 };
 export const BED_SIZE = { w: 5.6, d: 4.9 };
@@ -66,7 +67,7 @@ function inRect(x, z, r, pad = 0) {
   return x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
 }
 
-function buildGround(colliderInfo) {
+function buildGround(flowers) {
   const m = new VoxelModel();
   const bedRects = BEDS.map((b) => ({ x0: b.x - BED_SIZE.w / 2, x1: b.x + BED_SIZE.w / 2, z0: b.z - BED_SIZE.d / 2, z1: b.z + BED_SIZE.d / 2 }));
   const flowerCols = [0xf6f3ea, 0xf5d547, 0xf08ab0, 0xb48be8, 0xff7f5f, 0x8fc8f2];
@@ -75,7 +76,7 @@ function buildGround(colliderInfo) {
       const wx = (vx + 0.5) / G;
       const wz = (vz + 0.5) / G;
       const dirt = bedRects.some((r) => inRect(wx, wz, r, 0.3 + noise2(wx * 3, wz * 3, 5) * 0.2));
-      const pathHalf = 1.3 + (noise2(wz * 1.7, 0, 9) - 0.5) * 0.25;
+      const pathHalf = 1.375;
       const onPath = Math.abs(wx) < pathHalf && wz > -9.8 && wz < YARD.z + 0.5;
       const plaza = wz > -9.9 && wz < -7.6 && Math.abs(wx) < 4.2 - (wz > -8.4 ? (wz + 8.4) * -0.0 : 0);
       const eastLane = wx > 14.2 && wx < YARD.x + 0.8 && Math.abs(wz) < 1.55;
@@ -85,6 +86,14 @@ function buildGround(colliderInfo) {
         continue;
       }
       if (onPath || plaza || eastLane) {
+        // Brick soldier course with a brass stud at the end of each stone.
+        if (onPath && !plaza && Math.abs(wx) > 1.1) {
+          const seam = (vz + 120) % 6;
+          const tint = seam === 0 ? 0x594a39 : seam === 1 ? 0xe9ad68 : seam === 5 ? 0x874833 : 0xb66b47;
+          m.set(vx, 0, vz, tint, 0.03);
+          m.set(vx, -1, vz, 0x624938, 0.04);
+          continue;
+        }
         const s = stonePave(vx, vz);
         if (s.grout) m.set(vx, -1, vz, 0x74674f, 0.06);
         else {
@@ -100,7 +109,7 @@ function buildGround(colliderInfo) {
       }
       const stripe = Math.floor((wx + 20) / 2.5) & 1;
       const patch = (noise2(wx * 0.4, wz * 0.4, 2) - 0.5) * 0.14;
-      let base = stripe ? 0x74ab50 : 0x689c45;
+      let base = stripe ? 0x69a052 : 0x609348;
       const grass = noise2(wx * 0.62, wz * 0.62, 24);
       base = mix(base, grass < 0.5 ? 0x31725b : 0xb8c654, Math.abs(grass - 0.5) * 0.88);
       base = shade(base, 1 + patch);
@@ -108,7 +117,7 @@ function buildGround(colliderInfo) {
       const h = hash3(vx, 2, vz, 8);
       const edge = Math.min(YARD.x - Math.abs(wx), YARD.z - Math.abs(wz));
       const nearPath = Math.abs(wx) < pathHalf + 0.5 && wz > -9.8;
-      if (h > 0.9 - (edge < 2.5 ? 0.04 : 0)) {
+      if (h > 0.956 - (edge < 2.5 ? 0.028 : 0)) {
         const tall = hash3(vx, 3, vz, 9) > 0.78;
         const tc = pick([0x58a032, 0x7bc44c, 0x4e8f2c, 0x8ed15a], vx, 0, vz, 6);
         m.set(vx, 0, vz, tc, 0.05);
@@ -116,25 +125,24 @@ function buildGround(colliderInfo) {
           m.set(vx, 1, vz, shade(tc, 1.18), 0.04);
           if (hash3(vx, 6, vz, 10) > 0.45) m.set(vx + (hash3(vx, 7, vz, 11) > 0.5 ? 1 : -1), 0, vz, shade(tc, 0.9), 0.04);
         }
-      } else if (h < 0.014 + (edge < 3 ? 0.03 : 0) && !nearPath && edge > 0.6) {
-        const col = flowerCols[Math.floor(hash3(Math.floor(vx / 6), 0, Math.floor(vz / 6), 14) * flowerCols.length)];
-        m.set(vx, 0, vz, 0x3f8a2a, 0.04);
-        m.set(vx, 1, vz, 0x4a9a30, 0.04);
-        m.set(vx, 2, vz, col, 0.03);
-        if (hash3(vx, 5, vz, 15) > 0.5) {
-          m.set(vx + 1, 2, vz, col, 0.03);
-          m.set(vx - 1, 2, vz, col, 0.03);
-          m.set(vx, 2, vz + 1, col, 0.03);
-          m.set(vx, 2, vz - 1, col, 0.03);
-          m.set(vx, 3, vz, 0xf5d547, 0);
-          m.del(vx, 2, vz);
-          m.set(vx, 2, vz, 0xf5d547, 0);
-        }
+      } else if (h < 0.012 + (edge < 3 ? 0.024 : 0) && !nearPath && edge > 0.6) {
+        if (wx < -13.4 && (Math.abs(wz - 6.5) < 2.96 || wz < -5.9)) continue;
+        const tint = pick(flowerCols, Math.floor(vx / 9), 0, Math.floor(vz / 9), 14);
+        flowers.push({ x: wx, y: 0, z: wz, tint, size: 0.088 + hash3(vx, 5, vz, 15) * 0.09 });
       }
     }
+  // Border flowers and meadow flowers share the lawn's draw call.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 54; i++) {
+      const z = -7.1 + i * 0.35;
+      if (Math.abs(z) < 1 || Math.abs(z - 5.5) < 1.1) continue;
+      flowers.push({ x: side * (1.58 + hash3(i, side, 0) * 0.42), y: 0, z,
+        tint: [0xffcb41, 0xffe7ab, 0xb69aff][Math.floor(i / 5) % 3], size: 0.13 + hash3(i, 7, side) * 0.07 });
+    }
+  }
   // Remove generated tufts inside the paved courtyard, including overhanging petals.
   m.delBox(-155, 0, 31, -109, 5, 73);
-  void colliderInfo;
+
   return m;
 }
 
@@ -464,12 +472,35 @@ function buildHouse() {
       const z = -91 + Math.round(Math.sin(i * 0.4) * 1.4);
       const color = pick([0x33744a, 0x62983b, 0x8fb84d], x, 2, z);
       m.box(x, 37, z - 2, x + 1, 40, z + 2, color);
-      const hang = Math.floor(hash3(x, 2, z, 3) * 7);
+      const hang = 2 + Math.floor(hash3(x, 2, z, 3) * 8);
       m.box(x, 38 - hang, -89, x + 1, 39, -87, color);
-      if (hang > 3) m.box(x, 36 - hang, -88, x + 1, 39 - hang, -86, i % 3 ? 0xad75cc : 0xe4ade8);
+      if (hang > 3) {
+        const tint = i % 3 ? 0xad75cc : 0xe4ade8;
+        for (let j = 0; j < 6; j++) {
+          const depth = j < 3 ? 3 : j < 5 ? 2 : 1;
+          m.box(x, 40 - hang - j, -88, x + 1, 41 - hang - j, -88 + depth, mix(tint, 0xffedde, j * 0.12));
+        }
+      }
     }
   }
 
+  // Deep green door canopy with brass trim and a pair of pilasters.
+  facade.box(-14, 41, -112, 14, 44, -106, 0x315b49);
+  facade.box(-15, 44, -112, 15, 45, -105, 0xd6a357);
+  for (let x = -13; x <= 13; x++) {
+    const top = 45 + Math.floor((13 - Math.abs(x)) * 0.55);
+    facade.box(x, 45, -112, x + 1, top + 1, -107, 0x275044);
+    facade.box(x, top, -112, x + 1, top + 2, -105, 0x638362);
+    facade.set(x, top, -105, 0xf1bd6f);
+  }
+  for (const x of [-12, 10]) {
+    facade.box(x, 6, -112, x + 2, 42, -109, 0x355c4c);
+    for (const y of [7, 11, 36, 40]) facade.box(x-1, y, -112, x+3, y+1, -108, 0xd4a365);
+  }
+  for (const x of [-44, 44]) {
+    m.box(x-3, 6, -93, x+3, 12, -87, 0x446648);
+    for (const y of [12, 28, 33]) m.box(x-3, y, -93, x+3, y+1, -87, 0xd5a25e);
+  }
   const clap = (x, y, z) => {
     if (y < 7) return pick([0x8c8e90, 0x7c7e80, 0x9a9c9c], x >> 2, y, z >> 2, 91);
     if (y % 5 === 4) return shade(siding, 0.74);
@@ -710,41 +741,41 @@ function buildDoorLeaf(dir) {
   return m;
 }
 
-function buildCureJar() {
-  const m = new VoxelModel();
-  const glass = (x, y, z, edge) => (edge ? ((x + y + z) % 3 === 0 ? 0xeef8f6 : 0xc5ebe4) : null);
-  const bud = (x, y, z) => ((x + y * 2 + z) % 5 === 0 ? 0xd7a24a : (x + z) % 2 === 0 ? 0x7fbf45 : 0x5c9a32);
-  for (let y = 0; y <= 11; y++) {
-    let rx = 3.15;
-    if (y <= 1) rx = 2.7;
-    else if (y === 8) rx = 2.45;
-    else if (y === 9) rx = 1.85;
-    else if (y >= 10) rx = 2.55;
-    for (let x = -4; x <= 4; x++) {
-      for (let z = -4; z <= 4; z++) {
-        const d = Math.hypot(x, z);
-        if (d > rx) continue;
-        if (y === 0) {
-          m.set(x, y, z, 0x6e5034, 0.02);
-          continue;
-        }
-        if (y >= 10) {
-          m.set(x, y, z, y === 11 ? (d < 1.7 ? 0x467665 : 0xffcb68) : 0xb47736, 0.02);
-          continue;
-        }
-        const edge = d > rx - 1.05;
-        if (edge) {
-          const glint = y === 1 || y >= 8 || x === -2 || z === -2;
-          m.set(x, y, z, glint ? glass(x, y, z, true) : mix(bud(x, y, z), 0x8de0ce, 0.34), 0.015);
-        }
-        else if (y < 8) {
-          const col = y === 7 && d < 1.2 ? 0xe37820 : bud(x, y, z);
-          m.set(x, y, z, col, 0.03);
-        }
+// Profile turned around the Y axis. Tinted glass, leaf seal and knurled brass
+// lid share one opaque surface so two rows sort correctly from every angle.
+export function cureJarGeometry() {
+  const rings = [
+    [0,0], [0.122,0], [0.152,0.024], [0.16,0.04], [0.16,0.054],
+    [0.156,0.06], [0.156,0.14], [0.157,0.155], [0.157,0.168],
+    [0.157,0.208], [0.157,0.251], [0.157,0.29], [0.157,0.303],
+    [0.156,0.317], [0.156,0.398], [0.155,0.424], [0.14,0.462],
+    [0.116,0.478], [0.116,0.51], [0.136,0.514], [0.14,0.525],
+    [0.14,0.56], [0.135,0.572], [0.11,0.574], [0.104,0.568],
+    [0.079,0.568], [0,0.568],
+  ];
+  const segments = 48;
+  const geo = new THREE.LatheGeometry(rings.map(([x,y]) => new THREE.Vector2(x,y)), segments);
+  const colors = [], color = new THREE.Color();
+  for (let i = 0; i <= segments; i++) {
+    const col = i % segments;
+    const a = Math.min(col, segments - col);
+    for (let j = 0; j < rings.length; j++) {
+      let tint = mix(0x386040, 0x8eba5d, hash3(col, j, 0));
+      if (j < 5 || j >= 15) tint = [0x285052, 0xa8ece5, 0x518e83][j % 3];
+      if (col === 6 || col === 32 || col === 41) tint = 0xd9fbf9;
+      if (j >= 7 && j <= 12 && a < 8) {
+        tint = j === 7 || j === 12 || a === 7 ? 0xcca563 : 0xf5e4bd;
+        if ((a === 0 || (a === 2 && j === 10) || (a === 1 && j === 9)) && j > 7 && j < 12) tint = 0x146247;
       }
+      if (j >= 19) tint = [0x754124, 0xeab757, col % 2 ? 0xb57538 : 0xf3cb68,
+        0xffdd80, 0xb87841, 0x194339, 0x397450, 0xffdc69][j - 19];
+      color.setHex(tint);
+      colors.push(color.r, color.g, color.b);
     }
   }
-  return m;
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeBoundingBox();
+  return geo;
 }
 
 function buildShedInterior() {
@@ -752,7 +783,14 @@ function buildShedInterior() {
   const wood = 0x8a5e36;
   for (const z of SHED_L.beams) {
     m.box(-34, 22, z - 1, 34, 24, z + 1, wood, 0.03);
-    for (const x of SHED_L.pegs) m.box(x, 12, z - 1, x + 1, 24, z + 1, 0xc9b98a, 0.02);
+    for (const x of SHED_L.pegs) {
+      m.box(x-1, 21, z-1, x+2, 25, z+2, 0x4b413c);
+      m.box(x, 20, z, x+1, 26, z+2, 0xe4aa54);
+    }
+    for (const x of [-37, 34]) {
+      m.box(x, 0, z-2, x+3, 25, z+2, 0x68442b);
+      m.box(x-1, 20, z-2, x+4, 23, z+2, 0xb17343);
+    }
   }
   for (const x of [-42, 32]) {
     m.box(x, 5, 50, x + 10, 8, 104, 0x583c2c);
@@ -767,9 +805,11 @@ function buildShedInterior() {
   return m;
 }
 
+const EAVES = 3.75;
+
 function buildGreenhouse() {
   const frame = new VoxelModel();
-  const glass = new VoxelModel();
+  const roof = new VoxelModel();
   const hx = 48;
   const hz = 48;
   const WH = 36;
@@ -778,7 +818,7 @@ function buildGreenhouse() {
   frame.delBox(-hx + 2, 6, -hz + 2, hx - 2, 8, hz - 2);
   frame.box(-hx + 2, 0, -hz + 2, hx - 2, 6, hz - 2, 0x4b3424, 0.05);
   for (const px of [-hx, hx - 3]) for (const pz of [-hz, hz - 3]) frame.box(px, 8, pz, px + 3, WH + 1, pz + 3, white, 0.01);
-  const rt = (z) => WH + Math.round((hz - Math.abs(z)) * 0.5);
+  const rt = (z) => EAVES * 16 + Math.round((hz - Math.abs(z)) * 0.5);
   for (const z of [-hz, hz - 3]) {
     frame.box(-hx, WH - 1, z, hx, WH + 1, z + 3, white, 0.01);
     frame.box(-hx, 8, z, hx, 10, z + 3, white, 0.01);
@@ -789,23 +829,34 @@ function buildGreenhouse() {
     frame.box(x, 8, -hz, x + 3, 10, hz, white, 0.01);
     for (let z = -hz + 24; z < hz - 2; z += 24) frame.box(x, 8, z - 1, x + 3, WH, z + 1, white, 0.01);
   }
+  // Hide the upper glazing bars together with the roof during cutaway.
+  const eaves = EAVES * 16;
+  for (const z of [-hz, hz-3]) {
+    roof.box(-hx, eaves-2, z, hx, eaves+1, z+3, 0x397878);
+    roof.box(-hx, eaves, z, hx, eaves+1, z+3, 0xd1985f);
+    for (let x = -46; x <= 46; x += 23) roof.box(x-1, WH, z, x+1, eaves, z+3, 0xd2e1ce);
+  }
+  for (const x of [-hx,hx-3]) {
+    for (const z of [-24,0,24]) roof.box(x,WH,z-1,x+3,eaves,z+1,0xd2e1ce);
+    roof.box(x,eaves-2,-hz,x+3,eaves,hz,0x397878);
+  }
   for (let x = -hx; x < hx; x += 16) {
     for (let z = -hz; z < hz; z++) {
       const t = rt(z);
-      frame.box(x, t, z, x + 2, t + 2, z + 1, white, 0.01);
+      roof.box(x, t, z, x + 2, t + 2, z + 1, white, 0.01);
     }
   }
-  frame.box(-hx, WH + 24, -2, hx, WH + 26, 2, white, 0.01);
+  roof.box(-hx, EAVES * 16 + 24, -2, hx, EAVES * 16 + 26, 2, white, 0.01);
   for (let z = -hz; z <= hz; z++) {
     const t = rt(z);
-    for (const x of [-hx, hx - 3]) frame.box(x, WH, z, x + 3, t, z + 1, (xx, yy, zz) => (yy === t - 1 ? white : null), 0.01);
+    for (const x of [-hx, hx - 3]) roof.box(x, EAVES * 16, z, x + 3, t, z + 1, (xx, yy, zz) => (yy === t - 1 ? white : null), 0.01);
   }
   frame.delBox(-10, 8, hz - 3, 10, WH, hz);
   frame.box(-11, 8, hz - 3, -9, WH, hz, white, 0.01);
   frame.box(9, 8, hz - 3, 11, WH, hz, white, 0.01);
   frame.box(-11, WH - 3, hz - 3, 11, WH - 1, hz, white, 0.01);
   // Copper ridge vent and sill flashing. Leave the walkable doorway clear.
-  frame.box(-hx - 1, WH + 26, -3, hx + 1, WH + 28, 3, 0xb16f40, 0.025);
+  roof.box(-hx - 1, eaves + 26, -3, hx + 1, eaves + 28, 3, 0xb16f40, 0.025);
   for (const z of [-hz, hz - 3]) {
     frame.box(-hx, WH, z, hx, WH + 2, z + 3, 0x38827e, 0.025);
     for (const x of [-hx, hx - 4]) frame.box(x, 0, z, x + 4, WH + 2, z + 3, 0x397274, 0.02);
@@ -813,27 +864,60 @@ function buildGreenhouse() {
   frame.delBox(-10, 0, hz - 3, 10, 10, hz);
   for (const x of [-12, 9]) frame.box(x, 0, hz - 3, x + 3, WH - 2, hz + 1, 0x45897e);
   frame.box(-13, WH - 4, hz, 13, WH - 1, hz + 2, 0xd89350);
-  for (const z of [-24, 24]) frame.box(-hx, rt(z), z, hx, rt(z) + 1, z + 1, 0x87bbaf);
-  const gcol = (x, y) => (((x + y + 144) % 24 < 3) ? 0xd7f9ff : mix(0x3a9eaf, 0x95e3eb, (y + hz) / (hz * 2)));
-  const notMull = (x, y, z, along) => !(((along + 1000) % 24 === 0) || ((along + 1001) % 24 === 0));
-  for (const z of [-hz + 1, hz - 2]) glass.box(-hx + 3, 10, z, hx - 3, WH - 1, z + 1, (x, y) => (z === hz - 2 && Math.abs(x) < 11 ? null : notMull(x, y, z, x + hx) ? gcol(x, y) : null), 0);
-  for (const x of [-hx + 1, hx - 2]) glass.box(x, 10, -hz + 3, x + 1, WH - 1, hz - 3, (xx, y, z) => (notMull(xx, y, z, z + hz) ? gcol(z, y) : null), 0);
-  for (let z = -hz; z < hz; z++) {
-    const t = rt(z);
-    for (let x = -hx + 3; x < hx - 3; x++) {
-      if ((x + hx) % 16 < 2) continue;
-      glass.set(x, t - 1, z, gcol(x, z), 0);
-    }
+  for (const z of [-24, 24]) roof.box(-hx, rt(z), z, hx, rt(z) + 1, z + 1, 0x87bbaf);
+  for (const h of [12, 24]) frame.box(-44, h, -46, 44, h+1, -44, 0x397572);
+  for (const side of [-1, 1]) {
+    const x = side * 45;
+    frame.box(x - 2, 0, 48, x + 2, 37, 50, 0x925933);
+    for (const y of [3, 16, 29, 36]) frame.box(x-3, y, 48, x+3, y+2, 51, 0xeaa657);
+    for (const h of [15, 28]) frame.box(x-1, h, -45, x+1, h+1, 45, 0x488d81);
+    // Capillary lines on the rear wall, clear of the four growing positions.
+    frame.box(side*40 - 2, 9, -46, side*40 + 2, 30, -43, 0x357374);
   }
-  for (const z of [-hz + 1, hz - 2]) {
-    for (let x = -hx + 3; x < hx - 3; x++) {
-      if (z === hz - 2 && Math.abs(x) < 11) continue;
-      for (let y = WH - 1; y < rt(z) - 0; y++) if (z === -hz + 1 || z === hz - 2) glass.set(x, y, z, gcol(x, y), 0);
-    }
+  frame.box(-11, 6, -45, 11, 7, 48, (x, y, z) => z % 7 ? 0xb28b59 : 0x674c34);
+  frame.box(-36, 12, -44, 36, 14, -39, 0x9a6a3c, 0.04);
+  for (let x = -33; x <= 33; x += 6) {
+    frame.box(x-2, 14, -44, x+2, 19, -40, x % 4 === 1 ? 0x55a794 : 0xd38851);
+    frame.box(x-1, 19, -43, x+1, 21, -41, 0xe4d9ae);
   }
-  frame.box(-36, 14, -40, 36, 17, -22, 0x9a6a3c, 0.04);
-  for (const x of [-34, 33]) frame.box(x, 0, -40, x + 2, 14, -22, 0x8a5a30, 0.04);
-  return { frame, glass };
+  return { frame, roof };
+}
+
+// Continuous sloped panes eliminate double reflections on stepped voxel faces.
+// The front panes stop at the jambs. A single transparent draw covers both gables.
+export function greenhousePanes() {
+  const pos = [], colors = [], indices = [];
+  const tint = new THREE.Color();
+  function pane(a, b, c, d) {
+    const i = pos.length / 3;
+    for (const [x, y, z] of [a, b, c, d]) {
+      pos.push(x, y, z);
+      tint.setHex(mix(0x317e88, 0xa8e9fa, y / (EAVES + 1.5)));
+      colors.push(tint.r, tint.g, tint.b);
+    }
+    indices.push(i, i+1, i+2);
+    if (c !== d) indices.push(i, i+2, i+3);
+  }
+  for (const side of [-1, 1]) {
+    const w = side * 2.91, jamb = side * 0.65;
+    pane([w,0.55,-2.91], [w,0.55,2.91], [w,EAVES,2.91], [w,EAVES,-2.91]);
+    const peak = [w,EAVES + 1.5,0];
+    pane([w,EAVES,-2.91], [w,EAVES,2.91], peak, peak);
+    pane([-2.91,EAVES,w], [2.91,EAVES,w], [2.91,EAVES + 1.5,0], [-2.91,EAVES + 1.5,0]);
+    pane([jamb,0.55,2.91], [w,0.55,2.91], [w,EAVES,2.91], [jamb,EAVES,2.91]);
+  }
+  pane([-2.91,0.55,-2.91], [2.91,0.55,-2.91], [2.91,EAVES,-2.91], [-2.91,EAVES,-2.91]);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const glass = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
+    vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false,
+    opacity: 0.24, emissive: 0x123638, specular: 0xf5feff, shininess: 32, forceSinglePass: true,
+  }));
+  glass.renderOrder = 2;
+  return glass;
 }
 
 function buildPicnic() {
@@ -1023,6 +1107,11 @@ function buildMoonGlass() {
       m.box(x - w, y + i, -30, x + w + 1, y + i + 1, -28, 0xffe9a1, 0);
     }
   }
+  for (let i = 0; i < 16; i++) {
+    const a = i * Math.PI / 8;
+    const x = Math.round(28.5*Math.cos(a)), z = Math.round(28.5*Math.sin(a));
+    m.box(x-1,3,z-1,x+1,4,z+1,i%2 ? 0x98f6f5 : 0xffdb8e,0);
+  }
   for (const [x, z] of MOON_POSTS) m.box(x - 3, 18, z - 3, x + 3, 23, z + 3, 0x7cf6ff, 0.02);
   return m;
 }
@@ -1037,6 +1126,19 @@ function buildMoonGarden() {
       m.box(x - 5, 2, z - 4, x + 5, 3, z + 4, 0x28374d, 0.03);
       m.box(x - 3, 3, z - 2, x + 3, 4, z + 2, 0x71829a, 0.02);
     }
+  }
+  // A compass rose radiates from the well. The inlay stays flush with
+  // the existing courtyard slabs and clear of the stone lantern bases.
+  for (let x = -32; x <= 32; x++) for (let z = -32; z <= 32; z++) {
+    const a = Math.atan2(z,x);
+    const r = Math.hypot(x,z);
+    if (r < 15 || r > 32) continue;
+    const ray = Math.abs(Math.cos(a*4));
+    const tip = 16 + (Math.cos(a*4) > 0 ? 14 : 9) * Math.pow(ray, 4);
+    const line = Math.abs(r-30) < 0.5 || Math.abs(r-27) < 0.5;
+    const tint = line ? 0xcb9a53 : r < tip ? mix(0x427e99,0xb0ebef, ray**9) : 0x253553;
+    m.del(x,3,z);
+    m.set(x,2,z,tint,0.025);
   }
   // Octagonal moonwell with a brass lip, inlaid compass and recessed water.
   for (let x = -16; x <= 16; x++) for (let z = -16; z <= 16; z++) {
@@ -1081,7 +1183,9 @@ export function buildWorld() {
   const group = new THREE.Group();
   const colliders = [];
 
-  const ground = buildGround();
+  const flowers = [];
+  const ground = buildGround(flowers);
+  group.add(gardenFlowers(flowers));
   placeChunked(group, ground, 1 / G, false, 64);
 
   const bushes = new VoxelModel();
@@ -1102,6 +1206,8 @@ export function buildWorld() {
     [17.5, 12.5, 1.4, 0xf6f3ea],
   ];
   for (const [x, z, r, c] of bushSpots) bush(bushes, Math.round(x * G), Math.round(z * G), Math.round(r * G), c);
+  bushes.delBox(13*G, 0, -12*G, 19*G, 32, -2*G);
+  bushes.delBox(-19*G, 0, -12*G, -13*G, 32, -6*G);
   placeChunked(group, bushes, 1 / G, true, 64);
   placeChunked(group, buildGardenAccents(), 1 / G, true, 48);
 
@@ -1164,16 +1270,15 @@ export function buildWorld() {
   doorR.position.set(shedWX(SHED_L.door1), 0, doorZ);
   group.add(doorR);
   place(group, buildShedInterior(), SHED_S, SHED_AT.x, 0, SHED_AT.z);
-  const nugGeo = {};
-  for (const id of STRAIN_IDS) nugGeo[id] = buildHangNug(id).build(SHED_S);
-  const budGeo = nugGeo.bd;
-  const jarGeo = buildCureJar().build(SHED_S);
+  const budGeo = harvestGeometry('bd');
+  const jarGeo = cureJarGeometry();
+  const jarMat = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 52, specular: 0x66777a });
   const hookAt = [];
   for (const lz of SHED_L.beams) for (const lx of SHED_L.pegs) hookAt.push([shedWX(lx + 0.5), shedWZ(lz)]);
   const hooks = hookAt.map(([x, z]) => {
-    const mesh = new THREE.Mesh(budGeo, voxelMaterial);
-    mesh.position.set(x, 1.05, z);
-    mesh.scale.setScalar(1.45);
+    const mesh = new THREE.Mesh(budGeo, plantMaterial);
+    mesh.position.set(x, 22 * SHED_S, z);
+    mesh.rotation.y = x * 4 + z;
     mesh.castShadow = true;
     mesh.visible = false;
     group.add(mesh);
@@ -1181,8 +1286,9 @@ export function buildWorld() {
   });
   const jarZ = [-3.35, -3.9, -4.45, -5.0, -5.55, -6.1];
   const cureJars = [13.95, 18.05].flatMap((x) => jarZ.map((z) => [x, z])).map(([x, z]) => {
-    const mesh = new THREE.Mesh(jarGeo, voxelMaterial);
-    mesh.position.set(x, 0.62, z);
+    const mesh = new THREE.Mesh(jarGeo, jarMat);
+    mesh.position.set(x, 0.625, z);
+    mesh.rotation.y = x < SHED_AT.x ? 1.32 : -1.32;
     mesh.scale.setScalar(1.4);
     mesh.castShadow = true;
     mesh.visible = false;
@@ -1205,7 +1311,6 @@ export function buildWorld() {
     doorBlocks: [{ x0: 13.68, x1: 15.68, z0: -2.7, z1: -1.9 }],
     hooks,
     cureJars,
-    nugGeo,
     contains(x, z) {
       return x > 13.5 && x < 18.5 && z < -2.6 && z > -11.5;
     },
@@ -1213,9 +1318,12 @@ export function buildWorld() {
 
   const gh = buildGreenhouse();
   place(group, gh.frame, 1 / 16, -16, 0, -9);
-  const glassMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.24, depthWrite: false, emissive: 0x134251 });
-  const glassMesh = place(group, gh.glass, 1 / 16, -16, 0, -9, 0, [0, 0, 0], glassMat, false);
-  glassMesh.renderOrder = 2;
+  const canopy = new THREE.Group();
+  group.add(canopy);
+  place(canopy, gh.roof, 1 / 16, -16, 0, -9);
+  const glassMesh = greenhousePanes();
+  glassMesh.position.set(-16, 0, -9);
+  canopy.add(glassMesh);
   const greenhouseBlock = { x0: -19.1, x1: -12.9, z0: -12.1, z1: -5.9 };
   const greenhouseWalls = [
     { x0: -19.1, x1: -18.45, z0: -12.1, z1: -5.9 }, { x0: -13.55, x1: -12.9, z0: -12.1, z1: -5.9 },
@@ -1224,19 +1332,19 @@ export function buildWorld() {
   ];
   const greenhouseSlots = [];
   const potModel = new VoxelModel();
-  potModel.box(-8, 0, -8, 8, 5, 8, 0x9b6a3c, 0.05);
-  potModel.box(-9, 5, -9, 9, 7, 9, 0xc18a50, 0.04);
-  potModel.box(-7, 7, -7, 7, 8, 7, 0x4b3424, 0.04);
+  potModel.box(-11, 5, -11, 11, 8, 11, 0x885332, 0.05);
+  potModel.box(-12, 8, -12, 12, 10, 12, 0xc18a50, 0.04);
+  potModel.box(-11, 9, -11, 11, 10, 11, 0x4b3424, 0.04);
 
   for (const [x, z] of [[-17.55, -10], [-14.45, -10], [-17.55, -7.85], [-14.45, -7.85]]) {
     place(group, potModel, 1 / 16, x, 0, z);
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const patch = new THREE.Mesh(patchGeometry, mat);
-    patch.position.set(x, 8 / 16, z);
+    patch.position.set(x, 10 / 16, z);
     patch.receiveShadow = true;
     group.add(patch);
     patch.castShadow = false;
-    greenhouseSlots.push({ x, z, y: 8 / 16, bed: -1, index: slots.length + greenhouseSlots.length, patch, patchMat: mat, where: 'gh' });
+    greenhouseSlots.push({ x, z, y: 10 / 16, bed: -1, index: slots.length + greenhouseSlots.length, patch, patchMat: mat, where: 'gh' });
   }
   slots.push(...greenhouseSlots);
   const signModel = new VoxelModel();
@@ -1250,7 +1358,7 @@ export function buildWorld() {
     if (x % 5 === 0) signModel.box(x, 26, 3, x + 1, y, 4, 0x235340);
   }
   const greenhouseForSale = place(group, signModel, 1 / 16, -13.75, 0, -5.15);
-  const greenhouse = { glassMesh, forSale: greenhouseForSale, owned: false, block: greenhouseBlock, walls: greenhouseWalls, slots: greenhouseSlots, door: { x: -16, z: -5.65 }, contains(x, z) { return x > -18.65 && x < -13.35 && z > -11.55 && z < -6.25; } };
+  const greenhouse = { canopy, eaves: EAVES, forSale: greenhouseForSale, owned: false, block: greenhouseBlock, walls: greenhouseWalls, slots: greenhouseSlots, door: { x: -16, z: -5.65 }, contains(x, z) { return x > -18.65 && x < -13.35 && z > -11.55 && z < -6.25; } };
 
   place(group, buildMoonGarden(), 1 / 16, -16.5, 0, 6.5);
   place(group, buildMoonGlass(), 1 / 16, -16.5, 0, 6.5, 0, [0, 0, 0],
@@ -1298,7 +1406,7 @@ export function buildWorld() {
 
   const estate = attachEstate(group, colliders, { roof: houseRoof, facade: houseFacade });
   const spigots = BEDS.map((b) => ({ x: b.x, z: b.z, bed: 0 }));
-  const scenery = attachDressing(group, colliders, estate, spigots);
+  const scenery = attachDressing(group, colliders, estate, spigots, canopy);
   const smokeAt = new THREE.Vector3(66 / 8, 140 / 8, -139 / 8);
 
   function groundHeight(x, z, y = 0) {

@@ -162,6 +162,12 @@ function buildLantern() {
   post.box(-2, 0, -2, 2, 22, 2, 0x5c4030, 0.04);
   post.box(-4, 21, -4, 4, 23, 4, 0x2c2418, 0.02);
   post.box(-4, 28, -4, 4, 30, 4, 0x2c2418, 0.02);
+  // Brass collars and a finial carry the light string above the lantern roof.
+  for (const y of [2,5,19,29]) post.box(-3,y,-3,3,y+1,3,0xcc954f);
+  for (const x of [-4,3]) for (const z of [-4,3]) post.box(x,23,z,x+1,28,z+1,0x61422b);
+  post.box(-3,30,-3,3,32,3,0x336054);
+  post.box(-1,32,-1,1,43,1,0x734e34);
+  post.box(-2,40,-2,2,42,2,0xc0914e);
   const glow = new VoxelModel();
   glow.box(-3, 23, -3, 3, 28, 3, 0xfff3c4, 0);
   return { post, glow };
@@ -387,17 +393,6 @@ function buildPoster() {
   return m;
 }
 
-function catenary(m, x0, z0, x1, z1, y, sag, col, scale = 8) {
-  const n = Math.max(8, Math.ceil(Math.hypot(x1 - x0, z1 - z0) * scale));
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const x = x0 + (x1 - x0) * t;
-    const z = z0 + (z1 - z0) * t;
-    const yy = y - Math.sin(Math.PI * t) * sag;
-    m.set(Math.round(x * scale), Math.round(yy * scale), Math.round(z * scale), col, 0);
-  }
-}
-
 function buildSpigot() {
   const m = new VoxelModel();
   m.box(-3, 0, -3, 3, 6, 3, 0x6e5030, 0.04);
@@ -434,7 +429,6 @@ function dressYard(group, colliders, bulbs, night, spigots) {
     block(colliders, x, z, 0.18, 0.18);
   }
 
-  const wire = new VoxelModel();
   const spans = [
     [-2.55, -8.7, -2.55, 0.4],
     [-2.55, 0.4, -2.55, 12.3],
@@ -443,18 +437,33 @@ function dressYard(group, colliders, bulbs, night, spigots) {
     [-2.55, -8.7, 2.55, -8.7],
     [-2.55, 12.3, 2.55, 12.3],
   ];
-  for (const [x0, z0, x1, z1] of spans) catenary(wire, x0, z0, x1, z1, 2.55, 0.28, 0x2a241c, 8);
-  put(group, wire, 1 / 8, 0, 0, 0, 0, voxelMaterial, false);
-
-  const bulb = buildBulb();
+  // Sample bulbs from the same curve as their cable. One indexed mesh
+  // joins the spans without drawing cables between disconnected endpoints.
+  const bulb = buildBulb().build(1 / 16);
+  const vertices = [], indices = [];
   for (const [x0, z0, x1, z1] of spans) {
-    for (const t of [0.28, 0.62]) {
-      const x = x0 + (x1 - x0) * t;
-      const z = z0 + (z1 - z0) * t;
-      const y = 2.55 - Math.sin(Math.PI * t) * 0.28 - 0.22;
-      bulbs.push(put(group, bulb, 1 / 12, x, y, z, 0, glowMat, false));
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(x0, 2.58, z0),
+      new THREE.Vector3((x0+x1)/2, 1.96, (z0+z1)/2),
+      new THREE.Vector3(x1, 2.58, z1));
+    const tube = new THREE.TubeGeometry(curve, 32, 0.021, 5);
+    const offset = vertices.length / 3;
+    vertices.push(...tube.attributes.position.array);
+    for (const i of tube.index.array) indices.push(offset + i);
+    tube.dispose();
+    const count = Math.ceil(curve.getLength() / 2.25);
+    for (let i = 0; i < count; i++) {
+      const light = new THREE.Mesh(bulb, glowMat);
+      light.position.copy(curve.getPoint((i+0.5) / count));
+      light.position.y -= 0.336;
+      group.add(light);
+      bulbs.push(light);
     }
   }
+  const cable = new THREE.BufferGeometry();
+  cable.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  cable.setIndex(indices);
+  group.add(new THREE.Mesh(cable, new THREE.MeshBasicMaterial({color: 0x3b3429})));
 
   const sconce = buildSconce();
   for (const x of [-2.35, 2.35]) {
@@ -525,7 +534,11 @@ function dressYard(group, colliders, bulbs, night, spigots) {
 
 function dressRooms(group, fans) {
   placePanel(group, -11, 3.05, -19.15, 12, 6, 0xf0d7a4);
-  placePanel(group, 0.35, 2.55, -20.3, 18, 5, 0x9fd4e4);
+  const strips = new VoxelModel();
+  for (const z of [-342,-306]) {
+    for (const cx of [-27,-5,17,39]) strips.box(cx-4, 14, z+6, cx+4, 15, z+7, 0x8affea, 0);
+  }
+  put(group, strips, 1/S, 0, 0, 0, 0, glowMat, false);
   placePanel(group, 10.9, 3.08, -20.2, 12, 5, 0xf3e2b0);
 
   const mother = makeReadout('76F', '60H', 0xfff0c0);
@@ -533,7 +546,8 @@ function dressRooms(group, fans) {
   mother.rotation.y = Math.PI / 2;
   group.add(mother);
   const clone = makeReadout('78F', '75H', 0x9aecff);
-  clone.position.set(-4.62, 1.25, -23.05);
+  clone.position.set(-4.91, 1.24, -23.05);
+  clone.scale.setScalar(0.9);
   group.add(clone);
   const veg = makeReadout('18/6', 'VEG', 0xfff6d4);
   veg.position.set(16.15, 1.2, -21.6);
@@ -561,7 +575,18 @@ function dressRooms(group, fans) {
 function dressLoft(upper, fans) {
   const y = LOFT.y;
   placePanel(upper, -10.9, y + 1.72, -21.55, 8, 3, 0xf3e2b0);
-  placePanel(upper, 0, y + 1.72, -21.45, 8, 3, 0xf3e2b0);
+  // Keep the helix and specimens visible from above.
+  const strips = new VoxelModel();
+  for (const side of [-1,1]) {
+    const tint = side < 0 ? 0x8afffa : 0xe4aaff;
+    const x = side * 36;
+    strips.box(x-1, 7, -362, x+1, 30, -361, tint, 0);
+    strips.box(Math.min(x,0), 31, -362, Math.max(x,0), 32, -361, tint, 0);
+    for (const z of [-345,-302]) {
+      for (const dx of [-11,11]) strips.box(side*42+dx-1, 0, z-2, side*42+dx+1, 1, z+3, tint, 0);
+    }
+  }
+  put(upper, strips, 1/S, 0, y, 0, 0, glowMat, false);
   const west = makeReadout('18/6', 'VEG', 0xfff6d4);
   west.position.set(-14.8, y + 0.55, -20.6);
   west.rotation.y = Math.PI / 2;
@@ -580,7 +605,7 @@ function dressLoft(upper, fans) {
     [1.3, y + 0.45, -22.85, 0.2, 1.15, 0.06],
   ]);
   runner(upper, -10.9, -20.9, 1.05, 1.5, 58, 0x8a6844, 0xc4a06a);
-  runner(upper, 0, -20.2, 1.15, 1.2, 58, 0x8a6844, 0xc4a06a);
+
   runner(upper, 12.2, -17.6, 1.8, 1.15, 58, 0x243428, 0x314434);
 
   addFan(upper, fans, -15.7, y, -17.2, Math.PI / 2);
@@ -627,16 +652,31 @@ function dressWarehouse(group, colliders, warehouse, fans) {
 }
 
 function dressShed(group, fans) {
-  put(group, buildBench(), 1 / S, 16, 0, -11.95);
-  put(group, buildTools(), 1 / S, 16.1, 1.15, -12.08);
+  put(group, buildBench(), 1 / S, 16, 0.22, -11.49);
+  put(group, buildTools(), 1 / S, 16.1, 1.23, -11.87);
+  const shelf = new VoxelModel();
+  const light = new VoxelModel();
+  for (const x of [-36,14]) {
+    shelf.box(x,22,0,x+22,24,6,0x714727);
+    shelf.box(x,36,0,x+22,38,6,0x714727);
+    for (let i = 0; i < 4; i++) {
+      const start = x+2+i*5;
+      const h = 29+i%3;
+      shelf.box(start,24,1,start+3,h,4,[0x45716a,0x9e5535,0xd39a47,0x9fbc94][i]);
+      shelf.box(start,h,1,start+3,h+1,4,0xe5bb73);
+    }
+    light.box(x+1,35,3,x+21,36,5,0xffcd82,0);
+  }
+  put(group,shelf,1/S,16,0,-11.87);
+  put(group,light,1/S,16,0,-11.87,0,glowMat,false);
   addFan(group, fans, 18.25, 0, -7.6, -Math.PI / 2);
 }
 
-function dressGreenhouse(group) {
-  put(group, buildBasket(), 1 / S, -17.35, 1.35, -10.35);
-  put(group, buildBasket(), 1 / S, -14.55, 1.45, -7.7);
+function dressGreenhouse(group, canopy) {
+  put(canopy, buildBasket(), 1 / S, -18.48, 1.69, -11.46);
+  put(canopy, buildBasket(), 1 / S, -13.52, 1.69, -11.46);
   put(group, buildHose(), 1 / S, -14.35, 0.15, -10.55);
-  placePanel(group, -16, 1.85, -9.7, 8, 3, 0xc9e6cf);
+  placePanel(canopy, -16, 3, -9.7, 8, 3, 0xc9e6cf);
 }
 
 // Shared soft halos for lanterns and glass. Depth testing keeps them behind walls.
@@ -667,15 +707,31 @@ function makeHalos(group, bulbs, lights) {
   for (const x of [-18.625, -14.375]) for (const z of [5, 8]) add(ice, x, 1.36, z, 2.1);
   add(ice, -16.5, 0.55, 6.5, 3.25);
   add(ice, -16.85, 1.9, 4.85, 4);
+  // Soft reflected lamplight sits just above the planks and stone path.
+  const poolMat = new THREE.MeshBasicMaterial({ map, color: 0xffb553, transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending });
+  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1), poolMat, lights.length);
+  const plane = new THREE.Object3D();
+  plane.rotation.x = -Math.PI/2;
+  lights.forEach((lamp, i) => {
+    const {x,z} = lamp.position;
+    const porch = z < -12;
+    plane.position.set(porch ? x : x * 0.63, porch ? 0.76 : 0.131, porch ? z+0.45 : z);
+    plane.scale.set(4.2,3.7,1);
+    plane.updateMatrix();
+    pools.setMatrixAt(i,plane.matrix);
+  });
+  halos.add(pools);
   group.add(halos);
   return (glow) => {
     halos.visible = glow > 0.01;
-    amber.opacity = glow * 0.68;
+    poolMat.opacity = glow * 0.24;
+    amber.opacity = glow * 0.78;
     ice.opacity = glow * 0.55;
   };
 }
 
-export function attachDressing(group, colliders, estate, spigots) {
+export function attachDressing(group, colliders, estate, spigots, canopy) {
   const bulbs = [];
   const fans = [];
   const night = [];
@@ -695,7 +751,7 @@ export function attachDressing(group, colliders, estate, spigots) {
   dressLoft(estate.house.upper, fans);
   dressWarehouse(group, colliders, estate.warehouse, fans);
   dressShed(group, fans);
-  dressGreenhouse(group);
+  dressGreenhouse(group, canopy);
   const updateHalos = makeHalos(group, bulbs, night);
   return { lamps, fans, bulbs, night, spigots, updateHalos };
 }

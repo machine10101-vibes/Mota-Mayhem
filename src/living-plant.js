@@ -114,7 +114,7 @@ class PlantMesh {
 
 const FAN_LENGTHS = [1, 0.85, 0.63, 0.41, 0.24];
 
-function grow(model, stage, spec, topped, trained, trimmed) {
+function grow(model, stage, spec, { topped, trained, lollipop: trimmed, harvested }) {
   const mature = stage === 4, bloom = stage >= 3;
   const seed = spec.seed;
   let random = mulberry(90 + Math.floor(seed * 137));
@@ -230,7 +230,7 @@ function grow(model, stage, spec, topped, trained, trimmed) {
         const ring = model.positions.length + sides * 3;
         model.tube([base, belly, neck, tip], [bract * 0.55, bract, bract * 0.78, bract * 0.09],
           [shade(hue, 0.62), hue, mix(hue, pal[2], 0.43), mix(hue, 0xfff9d5, 0.31)], sides, true);
-        if (mature) {
+        if (mature && !harvested) {
           for (let j = 0; j < sides * 2; j++) {
             if (flowerRand() > 0.49 * spec.frost) continue;
             const k = ring + j * 3;
@@ -254,6 +254,15 @@ function grow(model, stage, spec, topped, trained, trimmed) {
         }
       }
     }
+  }
+
+  if (harvested) {
+    // Model in the same local frame as a living tip, then hang from the stem.
+    flowerRand = mulberry(381 + Math.floor(seed * 283));
+    const cut = point(0, 0.18, 0);
+    model.tube([point(), cut], [0.018, 0.03], [0xbd975d, bark]);
+    flower(cut, 0.93, start, true);
+    return;
   }
 
   // Branches share the same nodes from vegetative growth through maturity.
@@ -307,6 +316,20 @@ function grow(model, stage, spec, topped, trained, trimmed) {
   else for (const a of [start, start + PI]) fan(apex, a, 0.31, 5, 0.76, lime);
 }
 
+const harvests = new WeakMap();
+
+// Key by the profile, since reloading a different garden can reuse a hybrid ID.
+export function harvestGeometry(strain) {
+  const spec = strainOf(strain);
+  if (!harvests.has(spec)) {
+    const model = new PlantMesh();
+    grow(model, 4, spec, { harvested: true });
+    const geo = model.finish().rotateX(PI);
+    harvests.set(spec, geo);
+  }
+  return harvests.get(spec);
+}
+
 const shapes = new WeakMap();
 
 export function plantGeometry(stage, strain, look = {}) {
@@ -317,7 +340,7 @@ export function plantGeometry(stage, strain, look = {}) {
   const key = stage * 8 + (topped ? 4 : 0) + (trained ? 2 : 0) + (lollipop ? 1 : 0);
   if (!cache.has(key)) {
     const model = new PlantMesh();
-    grow(model, stage, spec, topped, trained, lollipop);
+    grow(model, stage, spec, { topped, trained, lollipop });
     cache.set(key, model.finish());
   }
   return cache.get(key);

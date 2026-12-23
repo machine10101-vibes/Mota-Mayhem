@@ -6,7 +6,7 @@ import './style.css';
 import { createPlayer, LOOK_KEYS, LOOK_OPTIONS, normalizeLook } from './character.js';
 import { BEDS, buildWorld, SLOT_OFFSETS } from './world.js';
 import { buildCannabisSeed, PVS } from './plants.js';
-import { plantGeometry, plantMaterial, plantMesh } from './living-plant.js';
+import { harvestGeometry, plantGeometry, plantMaterial, plantMesh } from './living-plant.js';
 import { VoxelModel, toMesh, voxelMaterial } from './voxel.js';
 import { buildMotaToken, buildNutrientBottle, buildRootCube, HOUSE, LOFT, MOTA_PER_G, SEED_PACK, SUPPLIES, UNLOCK, WAREHOUSE_PRICE } from './estate.js';
 import { Particles, Butterflies, Fireflies } from './fx.js';
@@ -45,6 +45,7 @@ let pixelScale = Number(params.get('px')) || Number(readPreference('mm-pixel')) 
 const bufSize = new THREE.Vector2();
 let rt = null;
 const post = new THREE.ShaderMaterial({
+  defines: { SHADING_DETAIL: coarse ? 0 : 1 },
   uniforms: {
     tColor: { value: null },
     tDepth: { value: null },
@@ -61,6 +62,13 @@ const post = new THREE.ShaderMaterial({
     varying vec2 vUv;
     float lin(float d){ float z = d * 2.0 - 1.0; return (2.0 * near * far) / (far + near - z * (far - near)); }
     float L(vec2 o){ return lin(texture2D(tDepth, vUv + o / res).x); }
+    // Compare opposing samples so the slope of a flat floor cancels out.
+    // Fade out depth discontinuities to avoid projecting distant silhouettes.
+    float crease(vec2 axis, float d) {
+      vec2 delta = vec2(d - L(axis), d - L(-axis));
+      float range = max(abs(delta.x), abs(delta.y));
+      return smoothstep(0.018, 0.19, delta.x + delta.y) * (1.0 - smoothstep(0.28, 0.62, range));
+    }
     void main(){
       vec4 c = texture2D(tColor, vUv);
       float d = L(vec2(0.0));
@@ -74,6 +82,11 @@ const post = new THREE.ShaderMaterial({
       col = max(col, vec3(0.0));
       col = col * (1.16 + 0.08 * col) / (1.0 + 0.24 * col);
       col *= 1.0 - edge * 0.22;
+      #if SHADING_DETAIL
+        float radius = clamp(0.055 * res.y / d, 1.0, 7.0);
+        float occlusion = crease(vec2(radius, 0.0), d) + crease(vec2(0.0, radius), d);
+        col *= 1.0 - 0.095 * occlusion;
+      #endif
       vec3 skyCol = mix(horizon, zenith, clamp(vUv.y * 1.2, 0.0, 1.0));
       col = mix(col, skyCol, smoothstep(far * 0.84, far * 0.995, d));
       vec2 q = vUv - 0.5;
@@ -926,7 +939,10 @@ function presentPlant(mesh, d, i, time, dt, anchor) {
   const progress = d.holdVeg ? 1 : d.stage === 4 ? 0 : Math.min(1, d.prog);
   const sc = emergence * (1 + 0.09 * progress) * (strainOf(d.strain).stature || 1);
   mesh.geometry = plantGeometry(d.stage, d.strain, d);
-  mesh.scale.setScalar(sc);
+  // Saved hybrids can be much taller than the base strains. Fit the canopy
+  // under the greenhouse eaves without changing the profile or growth clock.
+  const ceiling = anchor.where === 'gh' ? world.greenhouse.eaves - mesh.position.y - 0.05 : Infinity;
+  mesh.scale.setScalar(Math.min(sc, ceiling / mesh.geometry.boundingBox.max.y));
   const sway = Math.sin(time * 1.4 + i * 1.7) * 0.022 * (0.4 + d.stage * 0.3);
   const dry = d.water <= 0;
   const thirst = d.water <= 0.7;
@@ -1403,7 +1419,7 @@ function actStation(f) {
       }
       state.wet.shift();
       h.item = { ...bud, t: 0, dry: 0, hold: 0, dropped: false };
-      h.mesh.geometry = world.shed.nugGeo[strainOf(bud.strain).id] || world.shed.nugGeo.bd;
+      h.mesh.geometry = harvestGeometry(bud.strain);
       h.mesh.visible = true;
       h.mesh.scale.setScalar(1);
       P.cool = 0.4;
@@ -2131,7 +2147,7 @@ function processingMeter(station, progress, status, visible) {
   if (!visible) return;
   group.position.copy(station.mesh.position);
   // Clear the lid even when the jar pulses. Face this frame's camera after it moves.
-  group.position.y += station.mesh.geometry.boundingBox.max.y * station.mesh.scale.y + 0.13;
+  group.position.y += station.mesh.geometry.boundingBox.max.y * station.mesh.scale.y + (station.nug ? 0.38 : 0.13);
   const p = Math.max(0.02, Math.min(1, progress));
   fill.scale.x = p;
   fill.position.x = -0.23 * (1 - p);
@@ -2164,7 +2180,7 @@ function updateShed(dt) {
     }
     const sway = Math.sin(cam.t * 1.6 + h.x) * 0.04;
     h.mesh.rotation.z = sway;
-    h.mesh.scale.setScalar(1.2 + 0.35 * (1 - it.dry));
+    h.mesh.scale.setScalar(0.9 + 0.18 * (1 - it.dry));
     processingMeter(h, it.dry, it.dropped ? 3 : it.dry >= 1 ? 1 : 0, !shed.roof.visible);
   }
   for (const j of shed.cureJars) {
@@ -2266,7 +2282,7 @@ function updateShed(dt) {
   W.forSale.visible = !W.owned;
   world.lot.mesh.visible = !W.owned;
   const gh = world.greenhouse;
-  gh.glassMesh.visible = !(gh.owned && gh.contains(P.x, P.z));
+  gh.canopy.visible = !(gh.owned && gh.contains(P.x, P.z));
   const scenery = world.scenery;
   if (scenery) {
     const inH = house.contains(P.x, P.z);
@@ -2276,7 +2292,7 @@ function updateShed(dt) {
     const time = performance.now() / 1000;
     for (const fan of scenery.fans) fan.rotation.z += dt * 9;
     scenery.bulbs.forEach((b, i) => {
-      b.scale.setScalar(0.9 + Math.sin(time * 2.4 + i * 1.7) * 0.1);
+      if (b.position.y < 0.5) b.scale.setScalar(0.9 + Math.sin(time * 2.4 + i * 1.7) * 0.1);
     });
   }
 }
@@ -2411,15 +2427,14 @@ function paintBag(pick) {
   }
   for (const [key, n] of wet) {
     const [id, grade] = key.split(':');
-    const geo = world?.shed?.nugGeo?.[id];
-    if (!geo) continue;
-    addBagSlot(grid, { category: 'harvest', label: `${strainOf(id).short} ${grade}`, count: n, geo });
+    const geo = harvestGeometry(id);
+    addBagSlot(grid, { category: 'harvest', label: `${strainOf(id).short} ${grade}`, count: n, geo, material: plantMaterial });
   }
-  const jarGeo = world?.shed?.cureJars?.[0]?.mesh?.geometry;
-  if (jarGeo) {
+  const jar = world?.shed?.cureJars?.[0]?.mesh;
+  if (jar) {
     for (const grade of ['AAAA', 'AAA', 'AA', 'A']) {
       const n = state.jars[grade] | 0;
-      if (n) addBagSlot(grid, { category: 'harvest', label: grade, count: n, geo: jarGeo });
+      if (n) addBagSlot(grid, { category: 'harvest', label: grade, count: n, geo: jar.geometry, material: jar.material });
     }
   }
   if (state.nutrients > 0) addBagSlot(grid, { category: 'supplies', label: 'FEED', count: state.nutrients | 0, geo: feedGeo });
@@ -4310,7 +4325,7 @@ function restoreItem(slot, snap) {
     needsBurp: !!snap.needsBurp,
     sealed: false,
   };
-  if (slot.nug) slot.mesh.geometry = world.shed.nugGeo[slot.item.strain] || world.shed.nugGeo.bd;
+  if (slot.nug) slot.mesh.geometry = harvestGeometry(slot.item.strain);
   slot.mesh.visible = true;
 }
 
@@ -4576,6 +4591,7 @@ function setIcon(btn, on) {
 }
 
 function setInv(open) {
+  if (open) paintBag(state.strainPick);
   $('inv').classList.toggle('hidden', !open);
   setIcon($('btn-inv'), open);
 }
