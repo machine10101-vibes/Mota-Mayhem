@@ -1,3 +1,4 @@
+import { seasonalLandscape, addCountryside, creekBank, creekAt } from './countryside.js';
 import { gardenFlowers } from './garden.js';
 import * as THREE from 'three';
 import { VoxelModel, hash3, mulberry, noise2, shade, mix, toMesh, toChunkedMeshes, voxelMaterial } from './voxel.js';
@@ -29,9 +30,9 @@ function place(group, model, vs, x, y, z, rotY = 0, origin = [0, 0, 0], mat, sha
   return mesh;
 }
 
-function placeChunked(group, model, vs, shadows = true, chunk = 64) {
+function placeChunked(group, model, vs, shadows = true, chunk = 64, material = voxelMaterial) {
   const g = new THREE.Group();
-  for (const mesh of toChunkedMeshes(model, vs, [0, 0, 0], undefined, shadows, chunk)) g.add(mesh);
+  for (const mesh of toChunkedMeshes(model, vs, [0, 0, 0], material, shadows, chunk)) g.add(mesh);
   group.add(g);
   return g;
 }
@@ -107,6 +108,10 @@ function buildGround(flowers) {
         if (hash3(vx, 1, vz, 4) > 0.9) m.set(vx, 0, vz, 0x6a4c32, 0.1);
         continue;
       }
+      if (Math.hypot(wx - 6.55,wz - 10.45) < 1.05 + hash3(vx,2,vz,4)*0.21) {
+        m.set(vx,-1,vz,pick([0x997956,0xab8963,0x8f7154],vx,0,vz,3),0.06);
+        continue;
+      }
       const stripe = Math.floor((wx + 20) / 2.5) & 1;
       const patch = (noise2(wx * 0.4, wz * 0.4, 2) - 0.5) * 0.14;
       let base = stripe ? 0x69a052 : 0x609348;
@@ -163,6 +168,11 @@ function buildOuterGround() {
       const wx = (vx + 0.5) / S;
       const wz = (vz + 0.5) / S;
       if (wx > -YARD.x - 1 && wx < YARD.x + 1 && wz > -YARD.z - 1 && wz < YARD.z + 1) continue;
+      if (creekBank(m, vx, vz, wx, wz)) continue;
+      if (wz > 15 && Math.abs(wx - Math.max(0, wz - 28) * 0.66) < 1.45) {
+        m.set(vx,-1,vz,hash3(vx,0,vz) > 0.55 ? 0xa68359 : 0xb59467,0.06);
+        continue;
+      }
       const lot = (wx > 20.2 && wx < 39.2 && wz > -7.6 && wz < 7.6) || (wx > 18.4 && wx < 24 && Math.abs(wz) < 1.8);
       if (wx > 23 && wx < 37 && Math.abs(wz) < 5.5) {
         // Keep yard gravel below the warehouse slab.
@@ -199,6 +209,7 @@ function buildTrees() {
   for (let x = -32; x <= 32; x += 7) spots.push([x + R() * 2, -30 - R() * 6]);
   for (const [wx, wz] of spots) {
     if (wx > 17.5 && wx < 48 && wz > -12 && wz < 12) continue;
+    if (Math.abs(wz - creekAt(wx)) < 3.1) continue;
     const cx = Math.round(wx * 4);
     const cz = Math.round(wz * 4);
     const th = 14 + Math.floor(R() * 8);
@@ -976,64 +987,98 @@ function buildCompost() {
   return m;
 }
 
-function buildWheelbarrow() {
+// A tapered steel bucket sits on two hardwood rails. The wheel turns
+// about X so its tread follows the handles instead of facing them.
+export function buildWheelbarrow() {
   const m = new VoxelModel();
-  const green = 0x3f9a58;
-  m.box(-9, 8, -14, 9, 10, 10, green, 0.03);
-  for (let z = -14; z <= 12; z++) {
-    const lift = Math.max(0, z - 4) * 0.6;
-    const w = 9 + (z + 14) * 0.15;
-    for (const s of [-1, 1]) m.box(Math.round(s * w) - (s > 0 ? 0 : 0), 8, z, Math.round(s * w) + (s > 0 ? 2 : -2), 17 + Math.round(lift), z + 1, green, 0.03);
-  }
-  m.box(-9, 17, -14, 9, 18, -12, 0x7fcc90, 0.02);
-  m.box(-8, 10, -12, 8, 15, 8, (x, y, z) => pick([0x4b3424, 0x56402c, 0x3f2c1f], x, y, z, 171), 0.07);
-  line3(m, -7, 8, -14, -6, 14, -34, 0x8a5a30, 3);
-  line3(m, 6, 8, -14, 5, 14, -34, 0x8a5a30, 3);
-  m.box(-4, 0, 14, 4, 8, 17, 0xb0b4b8, 0.03);
-  for (let x = -7; x <= 7; x++)
-    for (let y = 0; y <= 14; y++) {
-      const d = Math.hypot(x + 0.5, y - 6.5);
-      if (d < 7.5 && d > 3.5) m.set(x, y, 15, d > 6 ? 0x2a2a2a : 0x3a3a3c, 0.03);
+  for (let z = -14; z <= 13; z++) {
+    const end = z === -14 || z === 13;
+    const front = Math.max(0, z-6);
+    const lip = 17 + Math.round(front * 0.6);
+    for (let y = 8; y <= lip; y++) {
+      const w = Math.round(7 + (y-8)*0.34 + (z+14)*0.07);
+      for (let x = -w; x <= w; x++) {
+        if (y === lip && (end || Math.abs(x) >= w-1)) m.set(x,y,z,0x8ac29a);
+        else if (end || Math.abs(x) === w || y === 8) {
+          const rivet = y === 14 && (z === -11 || z === 8);
+          m.set(x,y,z,rivet ? 0xe5c78a : y < 11 ? 0x255c4b : 0x368769);
+        } else {
+          const height = 17 - 0.038 * (x*x + 0.6*z*z) + hash3(x,0,z)*2;
+          if (y < height) m.set(x,y,z,pick([0x4f3623,0x3d2b21,0x664630,0x70533a],x,y,z,171));
+        }
+      }
     }
-  m.box(-1, 5, 14, 2, 8, 18, 0xe9ba3e, 0.02);
-  for (const s of [-8, 6]) m.box(s, 0, -22, s + 3, 8, -19, 0x8a5a30, 0.04);
+  }
+  for (const side of [-1,1]) {
+    const x = side * 6;
+    line3(m,x-1,13,-34,x-1,6,4,0xaa6937,2);
+    line3(m,x-1,13,-34,x-1,12,-28,0x383431,2);
+    line3(m,x-1,6,4,side*3-1,6,16,0x42525a,2);
+    line3(m,x-1,8,-12,x-1,0,-17,0x414c49,2);
+    line3(m,x-1,0,-17,x-1,6,-6,0x566159,2);
+    m.box(x-1,0,-18,x+1,1,-15,0x292b27);
+  }
+  for (let y = 0; y < 14; y++) for (let z = 9; z < 23; z++) {
+    const d = Math.hypot(y-6.5,z-15.5);
+    if (d < 7) {
+      const tire = d > 4.6;
+      const tint = tire ? (y+z)%2 ? 0x29292e : 0x38393b : d > 3.4 ? 0xbac4bd : 0x455261;
+      m.box(-2,y,z,2,y+1,z+1,tint);
+    }
+  }
+  m.box(-5,6,15,5,8,17,0xf3c056);
+  // Steel garden trowel and a knurled grip.
+  line3(m,1,15,1,7,23,-3,0xb6c5c0,2);
+  line3(m,6,22,-3,10,28,-5,0xcf7834,3);
   return m;
 }
 
-function buildDryingRack() {
+export function buildDryingRack() {
   const m = new VoxelModel();
-  const wood = 0x8a5e36;
-  for (const x of [-40, 38]) for (const z of [-8, 6]) m.box(x, 0, z, x + 3, 50, z + 3, wood, 0.04);
-  for (const x of [-40, 38]) {
-    m.box(x, 46, -8, x + 3, 49, 9, wood, 0.04);
-    line3(m, x + 1, 12, -8, x + 1, 40, 0, wood, 2);
-  }
-  for (const y of [47, 36]) m.box(-40, y, -2, 41, y + 2, 1, 0x9a6a3c, 0.04);
-  const pals = [
-    [0x8cc34b, 0x5d9a2f],
-    [0x62a346, 0x3e7a2c],
-    [0x9d7cc6, 0x6c4f9a],
-    [0xb3b64c, 0x868c31],
-  ];
-  let i = 0;
-  for (let x = -34; x <= 34; x += 8, i++) {
-    const row = i % 2 ? 36 : 47;
-    const pal = pals[i % 4];
-    const len = 13 + (i % 3) * 2;
-    m.box(x, row - 4, -1, x + 1, row, 0, 0xc9b98a, 0.03);
-    for (let y = 0; y < len; y++) {
-      const t = y / len;
-      const r = 1 + Math.sin(Math.min(1, (1 - t) * 1.1 + 0.05) * Math.PI) * 3.2;
-      for (let dx = -4; dx <= 4; dx++)
-        for (let dz = -4; dz <= 4; dz++) {
-          const d = Math.hypot(dx, dz);
-          if (d > r + (hash3(dx + x, y, dz, 181) - 0.5)) continue;
-          const col = hash3(dx + x, y, dz, 182) > 0.5 ? pal[0] : pal[1];
-          m.set(x + dx, row - 4 - y, dz, hash3(dx, y, dz + x, 183) > 0.9 ? 0xf08a2e : col, 0.06);
-        }
+  for (const x of [-39,39]) {
+    for (const z of [-7,6]) {
+      m.box(x-1,0,z-1,x+2,51,z+2,0x8a5e36);
+      m.box(x-2,0,z-2,x+3,5,z+3,0x47504d);
+      m.box(x-2,49,z-2,x+3,52,z+3,0xe0ac62);
+      line3(m,x,24,z,x,40,0,0x704025,2);
     }
+    m.box(x-1,46,-8,x+2,49,9,0x8a5e36);
+    line3(m,x,28,0,Math.sign(x)*30,38,0,0xb48048,2);
   }
+  for (const y of [38,48]) m.box(-40,y,-1,41,y+2,2,0x885731);
+  for (let x = -32; x <= 32; x += 8) {
+    const high = x%16 === 0;
+    const y = high ? 48 : 38;
+    m.box(x-1,y-2,-1,x+2,y+3,2,high ? 0xcc9756 : 0x435c53);
+    m.set(x,y,2,0xe4c684);
+  }
+  // Sloped roof and light slats protect the display without hiding the tips.
+  for (let z = -10; z <= 10; z++) {
+    const y = 56 - Math.floor(Math.abs(z)*0.46);
+    m.box(-43,y,z,44,y+2,z+1,(x) => (x+43)%12 === 0 ? 0x25534c : 0x427765);
+  }
+  m.box(-44,56,-1,45,59,2,0xc1864a);
+  for (const z of [-7,5]) m.box(-40,7,z,41,9,z+2,0xb58151);
+  for (let x=-38; x<38; x+=5) m.box(x,9,-7,x+4,10,7,0xb98659);
   return m;
+}
+
+function outdoorFlowers(group) {
+  // Alternating colours on the decorative rack. Reuse the shed's meshes.
+  for (const [first, strain, y] of [[-32,'bd',48],[-24,'gdp',38]]) {
+    const count = first === -32 ? 5 : 4;
+    const bunches = new THREE.InstancedMesh(harvestGeometry(strain), plantMaterial, count);
+    const placement = new THREE.Object3D();
+    for (let i=0; i<count; i++) {
+      placement.position.set(16.5+(first+16*i+0.5)/16,y/16,3.23);
+      placement.scale.setScalar(1.13 + 0.13*Math.cos(i*3));
+      placement.rotation.y = i*1.94;
+      placement.updateMatrix();
+      bunches.setMatrixAt(i,placement.matrix);
+    }
+    bunches.receiveShadow = true;
+    group.add(bunches);
+  }
 }
 
 function buildGnome() {
@@ -1084,7 +1129,22 @@ function buildSign() {
     for (let r = 0; r < 7; r++) for (let c = 0; c < gw; c++) if (g[r][c] === '1') m.set(cx + c, 15 - r, 5, 0xf3e7b0, 0.03);
     cx += gw + 1;
   }
-  m.box(x0 + bw - 8, 18, 1, x0 + bw - 5, 19, 4, 0x5d3f24, 0);
+  m.box(x0-1,18,0,x0+bw+1,20,6,0x73482c);
+  m.box(x0,19,5,x0+bw,20,6,0xe6af59);
+  for (const x of [x0+4,x0+bw-5]) {
+    m.box(x-2,-8,-2,x+2,7,2,0x46675a);
+    m.box(x-2,20,1,x+2,21,5,0x304238);
+    m.box(x-1,21,2,x+1,24,4,0xffdd8e);
+    m.box(x-2,24,1,x+2,25,5,0x35574e);
+    m.set(x,25,3,0xe3a24a);
+  }
+  for (let x=x0+3; x<x0+bw-3; x+=4) {
+    const h = 1+Math.floor(hash3(x,1,2)*2);
+    m.box(x,4,4,x+2,7,7,0x3b733e);
+    m.box(x-1,3,3,x+3,5,7,0xb16d40);
+    m.box(x,6,6,x+1,6+h,7,0x658c4c);
+    m.set(x,5+h,7,x%3 ? 0xe58da5 : 0xffedab);
+  }
   return m;
 }
 
@@ -1184,9 +1244,11 @@ export function buildWorld() {
   const colliders = [];
 
   const flowers = [];
+  const palette = seasonalLandscape();
   const ground = buildGround(flowers);
-  group.add(gardenFlowers(flowers));
-  placeChunked(group, ground, 1 / G, false, 64);
+  const meadow = gardenFlowers(flowers);
+  group.add(meadow);
+  placeChunked(group, ground, 1 / G, false, 64, palette.land);
 
   const bushes = new VoxelModel();
   const bushSpots = [
@@ -1208,22 +1270,33 @@ export function buildWorld() {
   for (const [x, z, r, c] of bushSpots) bush(bushes, Math.round(x * G), Math.round(z * G), Math.round(r * G), c);
   bushes.delBox(13*G, 0, -12*G, 19*G, 32, -2*G);
   bushes.delBox(-19*G, 0, -12*G, -13*G, 32, -6*G);
-  placeChunked(group, bushes, 1 / G, true, 64);
-  placeChunked(group, buildGardenAccents(), 1 / G, true, 48);
+  placeChunked(group, bushes, 1 / G, true, 64, palette.land);
+  placeChunked(group, buildGardenAccents(), 1 / G, true, 48, palette.land);
 
   const outer = buildOuterGround();
-  placeChunked(group, outer.m, 1 / outer.S, false, 48);
+  placeChunked(group, outer.m, 1 / outer.S, false, 48, palette.land);
   const far = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshLambertMaterial({ color: new THREE.Color(0x4a8a33) }));
   far.rotation.x = -Math.PI / 2;
-  far.position.y = -0.27;
+  far.position.y = -1.03;
   far.receiveShadow = true;
   group.add(far);
 
-  placeChunked(group, buildTrees(), 0.25, true, 40);
+  placeChunked(group, buildTrees(), 0.25, true, 40, palette.land);
   buildFence(group);
+  const flow = addCountryside(group, palette);
+  let lastSeason;
+  function updateLandscape(time, season, wet) {
+    flow(time);
+    scenery.updateYard(time, season, wet);
+    palette.update(season, wet);
+    if (lastSeason === season) return;
+    lastSeason = season;
+    meadow.visible = season !== 'winter';
+    far.material.color.setHex({ spring: 0x548945, summer: 0x547f38, autumn: 0x96783d, winter: 0xb7cbde }[season]);
+  }
   const houseParts = buildHouse();
   placeChunked(group, houseParts.shell, 1 / 8, true, 64);
-  const houseRoof = placeChunked(group, houseParts.roof, 1 / 8, true, 64);
+  const houseRoof = placeChunked(group, houseParts.roof, 1 / 8, true, 64, palette.roof);
   const houseFacade = placeChunked(group, houseParts.facade, 1 / 8, true, 64);
   const windows = new VoxelModel();
   for (const [cx, base, width, height] of FRONT_WINDOWS) {
@@ -1260,6 +1333,7 @@ export function buildWorld() {
   const SHED_S = 1 / SHED_VX;
   place(group, shedParts.shell, SHED_S, SHED_AT.x, 0, SHED_AT.z);
   const shedRoof = place(group, shedParts.roof, SHED_S, SHED_AT.x, 0, SHED_AT.z);
+  shedRoof.material = palette.roof;
   const doorZ = shedWZ(SHED_L.z1) + 0.06;
   const doorL = new THREE.Group();
   doorL.add(toMesh(buildDoorLeaf(1), SHED_S));
@@ -1396,12 +1470,13 @@ export function buildWorld() {
   colliders.push({ x0: -13.6, x1: -11.6, z0: 2.4, z1: 5.4 });
 
   place(group, buildDryingRack(), 1 / 16, 16.5, 0, 3.2);
+  outdoorFlowers(group);
   colliders.push({ x0: 13.8, x1: 19.2, z0: 2.4, z1: 3.9 });
 
   place(group, buildGnome(), 0.06, -11.5, 0, 9.5, 0.4);
   colliders.push({ x0: -11.8, x1: -11.2, z0: 9.2, z1: 9.8 });
 
-  place(group, buildSign(), 3 / 32, -6.5, 0, 11.6);
+  place(group, buildSign(), 3 / 32, -6.5, 0.66, 11.6);
   colliders.push({ x0: -9.2, x1: -3.8, z0: 11.4, z1: 11.8 });
 
   const estate = attachEstate(group, colliders, { roof: houseRoof, facade: houseFacade });
@@ -1424,5 +1499,5 @@ export function buildWorld() {
     return 0;
   }
 
-  return { group, windowLight, colliders, slots, groundHeight, smokeAt, shed, scenery, greenhouse, moonGarden: { owned: false, forSale: moonForSale, glow: moonGlow, station: { x: -13.1, z: 6.5 } }, ...estate };
+  return { group, updateLandscape, windowLight, colliders, slots, groundHeight, smokeAt, shed, scenery, greenhouse, moonGarden: { owned: false, forSale: moonForSale, glow: moonGlow, station: { x: -13.1, z: 6.5 } }, ...estate };
 }

@@ -16,6 +16,7 @@ import { loadSave, writeSave, adoptAddress, unbindAddress } from './save.js';
 import { saleableJars, burpJar } from './economy.js';
 import { soundEnabled, setSoundEnabled, playSfx } from './audio.js';
 import { seasonForDay, weatherForDay, weatherForecast, seasonalMarketMultiplier } from './seasons.js';
+import { precipitation } from './countryside.js';
 import { weatherEffect } from './weather-fx.js';
 import { clearKleverLogin, clearSession, inKleverHandoff, isMobile, launchKleverApp, markPrompt, promptIsCooling, shortAddress, showWalletHelp, signIn } from './wallet/klever.js';
 import { accountLabel, accountProblem, clearAccountSession, createAccount, freshAccessToken, readAccountSession, rememberWallet, signInAccount } from './wallet/account.js';
@@ -297,7 +298,7 @@ function spawnTokens() {
   }
   const breedPots = world.house.veg.filter((v) => v.room === 'center');
   if (breedPots.length) add(0, breedPots[0].y + 1.65, -20.1, world.house.upper, () => !world.house.vegCenter, 1.05);
-  BEDS.forEach((b, bed) => add(b.x, 2.55, b.z, scene, () => !!slotsData[bed * 4]?.locked, 1.45));
+  BEDS.forEach((b, bed) => add(b.x, 1.73, b.z, scene, () => !!slotsData[bed * 4]?.locked, 0.84));
 }
 
 function updateTokens(time) {
@@ -2289,11 +2290,7 @@ function updateShed(dt) {
     scenery.lamps.down.intensity = inH && P.y < 2.15 ? 6.5 : 0;
     scenery.lamps.loft.intensity = inH && P.y > 1.55 ? 5.5 : 0;
     scenery.lamps.wh.intensity = W.owned && W.contains(P.x, P.z) ? 7 : 0;
-    const time = performance.now() / 1000;
     for (const fan of scenery.fans) fan.rotation.z += dt * 9;
-    scenery.bulbs.forEach((b, i) => {
-      if (b.position.y < 0.5) b.scale.setScalar(0.9 + Math.sin(time * 2.4 + i * 1.7) * 0.1);
-    });
   }
 }
 
@@ -3550,11 +3547,16 @@ const SKY_NIGHT = new THREE.Color(0x899fdf);
 const BOUNCE_DAY = new THREE.Color(0xffdca8);
 const BOUNCE_NIGHT = new THREE.Color(0x776598);
 
-function updateDay(dt) {
+function updateDay(dt, time) {
   if (!world || state.mode === 'loading') return;
   dayClock += dt / DAY_LEN;
   ensureBuyerOrder();
   const calendar = seasonForDay(Math.floor(dayClock) + 1);
+  const weather = weatherForDay(Math.floor(dayClock) + 1);
+  const fx = weatherEffect(weather);
+  weatherLayer.update(time, fx);
+  insectsActive = calendar.id !== 'winter' && fx.type === 'none';
+  world.updateLandscape(time, calendar.id, !!weather.rain);
   const t = dayClock % 1;
   const elev = Math.sin(t * Math.PI * 2);
   const az = t * Math.PI * 2 + Math.PI;
@@ -3563,7 +3565,8 @@ function updateDay(dt) {
   const warm = Math.max(0, 1 - Math.abs(elev) / 0.4) * (1 - night);
   // A low, cool moon keeps silhouettes and shadows legible after sunset.
   sun.position.set(6 + Math.cos(az) * 46, 14 + Math.max(elev, 0) * 33 + night * 16, 13 + Math.sin(az) * 16);
-  sun.intensity = THREE.MathUtils.lerp(2.25, 0.61, night);
+  const overcast = weather.rain || weather.id === 'snow' ? 0.48 : weather.id === 'cloudy' ? 0.72 : 1;
+  sun.intensity = THREE.MathUtils.lerp(2.25 * overcast, 0.61, night);
   sun.color.copy(SUN_DAY).lerp(SUN_LOW, warm).lerp(MOON, night);
   hemi.intensity = THREE.MathUtils.lerp(1.27, 0.77, night);
   hemi.color.copy(SKY_DAY).lerp(SKY_NIGHT, night);
@@ -3571,12 +3574,15 @@ function updateDay(dt) {
   fill.intensity = THREE.MathUtils.lerp(0.65, 0.18, night);
   post.uniforms.zenith.value.copy(COL_DAY_Z).lerp(COL_NIGHT_Z, night).lerp(SEASON_SKY[calendar.id], 0.12);
   post.uniforms.horizon.value.copy(COL_DAY_H).lerp(COL_DUSK_H, warm * 0.85).lerp(COL_NIGHT_H, night).lerp(SEASON_HORIZON[calendar.id], 0.12);
+  const mist = weather.id === 'fog' ? 1 : weather.id === 'haze' ? 0.45 : fx.type !== 'none' ? 0.6 : 0;
+  scene.fog.near = 96 - 71 * mist;
+  scene.fog.far = 190 - 103 * mist;
   scene.background.copy(post.uniforms.zenith.value);
   scene.fog.color.copy(post.uniforms.horizon.value);
   const glow = THREE.MathUtils.smoothstep(night, 0.2, 0.75);
   world.windowLight.opacity = glow * 0.84;
   world.windowLight.visible = glow > 0.01;
-  world.scenery.updateHalos(glow);
+  world.scenery.updateHalos(glow, time);
   for (const lamp of world.scenery?.night || []) lamp.intensity = glow * 5.8;
   if (world.moonGarden?.glow) world.moonGarden.glow.intensity = glow * 1.45;
   let phase = 'DAY';
@@ -3599,7 +3605,9 @@ function updateDay(dt) {
 let last = performance.now();
 let smokeT = 0;
 let pollenT = 0;
-let weatherT = 0;
+const weatherLayer = precipitation(coarse);
+scene.add(weatherLayer.mesh);
+let insectsActive = true;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -3646,9 +3654,9 @@ function frame(now) {
   updatePlayer(dt);
   updatePlants(dt, time);
   updateShed(dt);
-  updateDay(dt);
-  butterflies.update(time);
-  fireflies.update(time, nightIntensity(dayClock % 1));
+  updateDay(dt, time);
+  butterflies.update(time, insectsActive);
+  fireflies.update(time, insectsActive ? nightIntensity(dayClock % 1) : 0);
   smokeT -= dt;
   if (smokeT <= 0 && world.house.roof.visible) {
     smokeT = 0.32;
@@ -3657,7 +3665,7 @@ function frame(now) {
   }
   // Slow, sparse pollen motes catch the changing light and add scale to the yard.
   pollenT -= dt;
-  if (pollenT <= 0 && state.mode !== 'loading') {
+  if (insectsActive && pollenT <= 0 && state.mode !== 'loading') {
     pollenT = 0.28;
     const night = $('clock')?.classList.contains('night');
     particles.emit({
@@ -3674,30 +3682,6 @@ function frame(now) {
       g: 0,
       drag: 0.02,
     });
-  }
-  // Forecast-driven precipitation makes the outdoor estate feel alive without touching crop simulation.
-  weatherT -= dt;
-  const conditions = weatherForDay(1 + Math.floor(dayClock));
-  const weatherFx = weatherEffect(conditions);
-  if (weatherFx.type !== 'none' && state.mode !== 'loading' && weatherT <= 0) {
-    weatherT = weatherFx.interval;
-    for (let i = 0; i < weatherFx.burst; i++) {
-      const snow = weatherFx.type === 'snow';
-      particles.emit({
-        x: (Math.random() - 0.5) * 38,
-        y: snow ? 5 + Math.random() * 4 : 8 + Math.random() * 4,
-        z: -8 + Math.random() * 27,
-        vx: (Math.random() - 0.5) * weatherFx.wind,
-        vy: snow ? -0.45 - Math.random() * 0.45 : -9 - Math.random() * 3,
-        vz: (Math.random() - 0.5) * weatherFx.wind,
-        life: snow ? 4.2 + Math.random() * 1.8 : 0.7 + Math.random() * 0.25,
-        size: snow ? 0.045 + Math.random() * 0.025 : 0.035,
-        color: weatherFx.color,
-        color2: snow ? 0xffffff : 0x8fb7d1,
-        g: 0,
-        drag: snow ? 0.08 : 0,
-      });
-    }
   }
   particles.update(dt);
   updateCamera(dt);

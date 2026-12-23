@@ -133,8 +133,10 @@ export class Butterflies {
     return [it.cx + Math.cos(a) * it.r1 + Math.sin(b * 1.7) * 0.8, it.h + Math.sin(t * 1.3 + it.ph) * 0.35, it.cz + Math.sin(a * 1.3) * it.r2 + Math.cos(b) * 0.6];
   }
 
-  update(t) {
+  update(t, active = true) {
     for (const it of this.items) {
+      it.g.visible = active;
+      if (!active) continue;
       const [x, y, z] = this.pos(it, t);
       const [x2, , z2] = this.pos(it, t + 0.05);
       it.g.position.set(x, y, z);

@@ -239,16 +239,37 @@ function buildMat() {
 
 function buildArch() {
   const m = new VoxelModel();
-  m.box(-36, 0, -3, -32, 40, 3, 0xf3ecdc, 0.02);
-  m.box(32, 0, -3, 36, 40, 3, 0xf3ecdc, 0.02);
-  for (let i = 0; i <= 24; i++) {
-    const a = Math.PI * (i / 24);
-    const x = Math.round(Math.cos(a) * 34);
-    const y = 36 + Math.round(Math.sin(a) * 12);
-    m.box(x - 2, y, -2, x + 2, y + 4, 2, 0xf3ecdc, 0.02);
-    if (i % 3 === 0) {
-      m.set(x, y + 4, 0, 0x3f8a2a, 0.04);
-      m.set(x, y + 5, 1, i % 2 ? 0xf08ab0 : 0xf6f3ea, 0);
+  const wood = 0x21463f, gold = 0xe2a34e, ivory = 0xffe8ba;
+  for (const side of [-1,1]) {
+    const x = side * 34;
+    m.box(x-2,0,-3,x+3,40,4,wood);
+    m.box(x-1,6,-4,x+2,32,5,0x447563);
+    for (const y of [0,4,32,37]) {
+      m.box(x-3,y,-4,x+4,y+2,5,y === 0 ? 0x685b4c : gold);
+      m.box(x-3,y+2,-4,x+4,y+3,5,ivory);
+    }
+    for (let y = 5; y < 37; y++) {
+      const v = x + Math.round(Math.sin(y * 0.39) * 3);
+      m.set(v,y,5,0x3f732e);
+      if (y % 4 === 0) m.box(v-1,y,5,v+2,y+2,7,0x75aa38);
+    }
+  }
+  for (let x = -36; x <= 36; x++) {
+    const y = 36 + Math.round(12 * Math.sqrt(1 - (x / 36) ** 2));
+    m.box(x,y-1,-3,x+1,y+5,4,wood);
+    m.box(x,y,-4,x+1,y+2,5,ivory);
+    m.box(x,y+3,-4,x+1,y+4,5,gold);
+    const drop = Math.floor(hash3(x,2,8,7) * 6);
+    m.box(x,y+4-drop,-4,x+1,y+6,5,0x406f33);
+    m.box(x,y+5,-3,x+1,y+6+(drop%2)+1,4,0x75a842);
+    if ((x+35)%5 === 0) {
+      const tint = [0xff7b76,0xffd3b0,0xffebdd,0xe54979][(x+35)/5%4];
+      const h = y+5-drop;
+      for (const z of [-5,5]) {
+        m.box(x-1,h-1,z,x+2,h+2,z+1,tint);
+        m.set(x,h,z+Math.sign(z),0xffc53c);
+      }
+      m.box(x-1,y+7,-1,x+2,y+8,2,tint);
     }
   }
   return m;
@@ -260,38 +281,113 @@ function buildFirePit() {
   for (let x = -10; x <= 10; x++) {
     for (let z = -10; z <= 10; z++) {
       const d = Math.hypot(x, z);
-      if (d < 9.2 && d > 5.6) {
-        const col = hash3(x, 0, z, 2) > 0.55 ? 0x8d9398 : 0x6a7278;
-        ring.set(x, 0, z, col, 0.04);
-        ring.set(x, 1, z, 0x9aa0a4, 0.03);
-        ring.set(x, 2, z, 0xb0b6ba, 0.03);
+      const a = Math.atan2(z,x) * 6 / Math.PI;
+      if (d < 9.6 && d > 5.4) {
+        const high = Math.abs(a-Math.round(a)) > 0.11;
+        const stone = [0xb69d82,0x9e948b,0xc3b5a5,0xaea798][Math.floor(a+8)%4];
+        ring.box(x,0,z,x+1,3,z+1,high ? 0x796b62 : 0x504441);
+        if (high) ring.set(x,d < 9 ? 3 : 2,z,stone);
+      } else if (d <= 5.4) {
+        ring.set(x,0,z,0x34231c);
+        ember.set(x,1,z,hash3(x,1,z,3) > 0.72 ? 0xffe08a : 0xff6a2a,0);
       }
-      if (d <= 5) ember.set(x, 0, z, hash3(x, 1, z, 3) > 0.72 ? 0xffe08a : hash3(x, 2, z, 4) > 0.4 ? 0xff6a2a : 0xc43a1c, 0);
     }
   }
-  ring.box(-16, 0, -3, -9, 3, 2, 0x6b4528, 0.04);
-  ring.box(9, 0, -2, 16, 3, 3, 0x5c3b21, 0.04);
-  ring.box(-2, 0, 9, 3, 3, 15, 0x6b4528, 0.04);
+  for (const s of [-1,1]) {
+    for (let i = -6; i <= 6; i++) {
+      const bark = Math.abs(i) === 6 ? 0xb06b36 : 0x482a1c;
+      ring.box(i,3,s*3-1,i+1,5,s*3+2,bark);
+      ring.box(s*2-1,5,i,s*2+2,7,i+1,bark);
+    }
+  }
   return { ring, ember };
+}
+
+// Low-poly tongues and drifting sparks share a single dynamic instance buffer.
+export function campfire() {
+  const shape = new THREE.ConeGeometry(1,1,5);
+  shape.translate(0,0.5,0);
+  const p = shape.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) p.setX(i,0.44);
+  const mesh = new THREE.InstancedMesh(shape,new THREE.MeshBasicMaterial(),26);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0,0.7,0),1);
+  const temp = new THREE.Object3D();
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.setColorAt(i,new THREE.Color([0xff5920,0xffaa21,0xffed87][i%3]));
+  }
+  function update(time, wet) {
+    mesh.visible = !wet;
+    if (wet) return;
+    for (let i = 0; i < mesh.count; i++) {
+      const a = i * 2.4;
+      const pulse = Math.sin(7*time+a) * 0.5 + Math.cos(13*time-i) * 0.5;
+      if (i < 15) {
+        const r = Math.sqrt(i/15) * 0.21;
+        const w = 0.136 - i*0.004;
+        temp.position.set(r*Math.cos(a),0.32,r*Math.sin(a));
+        temp.scale.set(w,0.85-r*2.65+0.18*pulse,w);
+      } else {
+        const t = (i*0.47 + time*(0.53 + i*0.009))%1;
+        temp.position.set(0.18*Math.cos(a+t*4)+t*t*0.16,0.45+t,0.16*Math.sin(a+2*t));
+        temp.scale.set(0.021,0.06,0.021).multiplyScalar(1-t);
+      }
+      temp.rotation.set(0,a + pulse,0.16*pulse);
+      temp.updateMatrix();
+      mesh.setMatrixAt(i,temp.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  update(0,false);
+  return { mesh, update };
 }
 
 function buildBath() {
   const m = new VoxelModel();
-  m.box(-2, 0, -2, 2, 10, 2, 0x9aa0a4, 0.03);
-  m.box(-7, 10, -7, 7, 12, 7, 0xdfe3e6, 0.02);
-  m.box(-5, 12, -5, 5, 13, 5, 0x7eb6d8, 0.02);
-  m.box(2, 12, -1, 6, 15, 2, 0xf4f0e6, 0.02);
-  m.box(5, 13, -1, 8, 15, 1, 0xf6c84a, 0.02);
-  m.set(3, 14, 2, 0x1c140c, 0);
+  for (let x = -10; x <= 10; x++) for (let z = -10; z <= 10; z++) {
+    const r = Math.hypot(x,z);
+    if (r <= 6) m.box(x,0,z,x+1,2,z+1,0x858989);
+    if (r <= 4) m.box(x,2,z,x+1,4,z+1,0xc6bba2);
+    if (r <= 2.6) m.box(x,4,z,x+1,11,z+1,0xe3d6bf);
+    if (r <= 4) m.box(x,10,z,x+1,12,z+1,0xb1a893);
+    if (r < 7) m.box(x,12,z,x+1,14,z+1,0x988c7e);
+    if (r <= 9.5) {
+      m.box(x,14,z,x+1,16,z+1,0xdbd2bd);
+      if (r > 7.7) m.set(x,16,z,0xffefd5);
+      else m.set(x,15,z,Math.abs(Math.hypot(x-2,z)-3) < 0.4 ? 0xaeedff : 0x50afce);
+    }
+  }
+  for (const s of [-1,1]) {
+    const x = s*8, z = s*2;
+    const back = s < 0 ? 0x327bb0 : 0x574334;
+    m.box(x-2,17,z-1,x+3,20,z+2,0xe88438);
+    m.box(x-2,20,z-1,x+3,21,z+2,back);
+    m.box(x+(s<0?-5:2),19,z-1,x+(s<0?-1:6),20,z+1,back);
+    m.box(x-1,18,z-2,x+2,20,z+3,back);
+    m.box(x-s*2-1,20,z-1,x-s*2+2,23,z+2,back);
+    m.set(x-s*3,21,z+1,0x131a22);
+    m.set(x-s*3,21,z-1,0x131a22);
+    m.set(x-s*4,20,z,0xffbc33);
+  }
   return m;
 }
 
 function buildMailbox() {
   const m = new VoxelModel();
-  m.box(-1, 0, -1, 2, 16, 2, 0x6b4428, 0.03);
-  m.box(-5, 14, -3, 6, 20, 4, 0x3a6fb5, 0.03);
-  m.box(-5, 18, -3, 6, 21, 4, 0xe4e8f0, 0.02);
-  m.box(6, 16, -1, 10, 18, 1, 0xc43a2e, 0.02);
+  m.box(-2,0,-2,2,17,2,0x754b30);
+  m.box(-3,0,-3,3,3,3,0x495047);
+  m.box(-7,14,-4,7,16,4,0xd29b55);
+  for (let z = -4; z < 4; z++) {
+    const h = 20 + Math.round(Math.sqrt(16-(z+0.5)**2));
+    m.box(-7,16,z,7,h,z+1,0x295474);
+    m.box(-7,h,z,7,h+1,z+1,0x739aab);
+    m.box(6,16,z,7,h,z+1,0x457a94);
+    m.set(6,h,z,0xfde5aa);
+  }
+  m.box(7,20,-2,8,21,2,0x352e2a);
+  m.box(-4,19,4,-3,28,5,0xb23426);
+  m.box(-4,25,4,1,28,5,0xe14a29);
+  m.set(-4,19,5,0xffc052);
   return m;
 }
 
@@ -483,7 +579,6 @@ function dressYard(group, colliders, bulbs, night, spigots) {
   });
 
   const chair = buildChair();
-  put(group, chair, 1 / S, -3.55, 0.78, -12.55);
   put(group, chair, 1 / S, 3.55, 0.78, -12.55);
   block(colliders, -3.55, -12.55, 0.38, 0.38);
   block(colliders, 3.55, -12.55, 0.38, 0.38);
@@ -502,7 +597,10 @@ function dressYard(group, colliders, bulbs, night, spigots) {
 
   const pit = buildFirePit();
   put(group, pit.ring, 1 / S, 6.55, 0, 10.45);
-  bulbs.push(put(group, pit.ember, 1 / S, 6.55, 0.02, 10.45, 0, glowMat, false));
+  const coals = put(group, pit.ember, 1 / S, 6.55, 0.02, 10.45, 0, glowMat, false);
+  const flames = campfire();
+  flames.mesh.position.set(6.55, 0, 10.45);
+  group.add(flames.mesh);
   block(colliders, 6.55, 10.45, 0.7, 0.7);
 
   put(group, buildBath(), 1 / S, -8.7, 0, 9.35);
@@ -529,7 +627,13 @@ function dressYard(group, colliders, bulbs, night, spigots) {
     plant(x, -13.15);
     plant(-x, -13.15);
   }
-  put(group, flowers, 1 / 8, 0, 0, 0, 0, voxelMaterial, false);
+  const border = put(group, flowers, 1 / 8, 0, 0, 0, 0, voxelMaterial, false);
+  function update(time, season, wet) {
+    border.visible = season !== 'winter';
+    coals.visible = !wet;
+    flames.update(time, wet);
+  }
+  return { update, fire: flames.mesh };
 }
 
 function dressRooms(group, fans) {
@@ -680,7 +784,7 @@ function dressGreenhouse(group, canopy) {
 }
 
 // Shared soft halos for lanterns and glass. Depth testing keeps them behind walls.
-function makeHalos(group, bulbs, lights) {
+function makeHalos(group, bulbs, lights, fire) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d');
@@ -693,6 +797,16 @@ function makeHalos(group, bulbs, lights) {
   const map = new THREE.CanvasTexture(canvas);
   const material = (color) => new THREE.SpriteMaterial({ map, color, transparent: true,
     depthWrite: false, blending: THREE.AdditiveBlending });
+  // The campfire's pool follows its rain visibility without adding a scene light.
+  const warmth = new THREE.Mesh(new THREE.PlaneGeometry(3.9,3.9),
+    new THREE.MeshBasicMaterial({ map, color: 0xff7828, transparent: true,
+      depthWrite: false, blending: THREE.AdditiveBlending }));
+  warmth.rotation.x = -Math.PI/2;
+  warmth.position.y = 0.04;
+  const haze = new THREE.Sprite(material(0xff7f22));
+  haze.position.y = 0.62;
+  haze.scale.setScalar(1.95);
+  fire.add(warmth, haze);
   const amber = material(0xffac49);
   const ice = material(0x50ddff);
   const halos = new THREE.Group();
@@ -723,7 +837,10 @@ function makeHalos(group, bulbs, lights) {
   });
   halos.add(pools);
   group.add(halos);
-  return (glow) => {
+  return (glow, time) => {
+    const pulse = 0.9 + Math.sin(time * 8.3)*0.1;
+    warmth.material.opacity = (0.16 + 0.55*glow) * pulse;
+    haze.material.opacity = (0.25 + 0.4*glow) * pulse;
     halos.visible = glow > 0.01;
     poolMat.opacity = glow * 0.24;
     amber.opacity = glow * 0.78;
@@ -746,12 +863,12 @@ export function attachDressing(group, colliders, estate, spigots, canopy) {
   group.add(lamps.down, lamps.wh);
   estate.house.upper.add(lamps.loft);
 
-  dressYard(group, colliders, bulbs, night, spigots);
+  const yard = dressYard(group, colliders, bulbs, night, spigots);
   dressRooms(group, fans);
   dressLoft(estate.house.upper, fans);
   dressWarehouse(group, colliders, estate.warehouse, fans);
   dressShed(group, fans);
   dressGreenhouse(group, canopy);
-  const updateHalos = makeHalos(group, bulbs, night);
-  return { lamps, fans, bulbs, night, spigots, updateHalos };
+  const updateHalos = makeHalos(group, bulbs, night, yard.fire);
+  return { lamps, fans, bulbs, night, spigots, updateHalos, updateYard: yard.update };
 }

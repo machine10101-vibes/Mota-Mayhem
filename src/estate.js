@@ -777,17 +777,34 @@ function buildLoft(group, push) {
   return { upper, computer, breeder, veg };
 }
 
-function buildStandModel() {
+export function buildStandModel() {
   const m = new VoxelModel();
-  m.box(-12, 0, -7, 12, 14, 7, (x, y) => (y % 4 === 0 ? 0x6e5030 : 0x8a5e36), 0.04);
-  m.box(-13, 14, -8, 13, 16, 8, 0xd7b072, 0.03);
-  m.box(-12, 0, -7, -9, 30, -4, 0xf3ecdc, 0.02);
-  m.box(9, 0, -7, 12, 30, -4, 0xf3ecdc, 0.02);
-  m.box(-14, 28, -9, 14, 31, 8, 0x2f7f4a, 0.03);
-  m.box(-14, 31, -9, 14, 33, -6, 0x3f9a58, 0.02);
-  m.box(-9, 17, 6, 9, 26, 8, 0x1d3318, 0.02);
-  paintWall(m, 'MOTA', 0, 21, 8, 1, 0xf3e7b0);
-  m.box(-2, 16, 2, 2, 17, 6, 0xe9ba3e, 0.02);
+  // Brass-trimmed market counter with a striped canvas awning.
+  m.box(-12,0,-7,12,14,7,(x,y) => y%4===0 ? 0x5b321d : 0x996343);
+  m.box(-13,14,-8,13,16,8,0xd7b072);
+  for (const x of [-12,10]) {
+    m.box(x,0,-7,x+2,37,-5,0x34514a);
+    for (const y of [1,16,29]) m.box(x-1,y,-8,x+3,y+2,-4,0xc48839);
+  }
+  m.box(-13,1,7,13,13,8,0xdaa55b);
+  m.box(-12,2,8,12,12,9,0x1b4339);
+  paintWall(m,'MOTA',0,6,9,1,0xffedb0);
+  for (let x=-15; x<15; x++) {
+    const band = Math.floor((x+15)/4)%2;
+    const col = band ? 0xffedc2 : 0x329065;
+    for (let z=-9; z<9; z++) {
+      const y = 35 - Math.round((z+9)*0.27);
+      m.box(x,y,z,x+1,y+2,z+1,col,0.015);
+    }
+    m.box(x,27+((x+15)%4===0 ? 1 : 0),9,x+1,32,10,col);
+  }
+  for (const x of [-10,-6,4,8]) {
+    m.box(x,16,0,x+3,22,4,x<0 ? 0x548976 : 0x9369a4);
+    m.box(x,18,4,x+3,20,5,0xece1b7);
+    m.box(x,22,0,x+3,23,4,0xe9af49);
+  }
+  m.box(-3,16,0,3,17,5,0x363936);
+  m.box(-2,17,1,2,19,4,0xeab441);
   return m;
 }
 
