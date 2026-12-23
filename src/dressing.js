@@ -68,8 +68,8 @@ function makeReadout(line1, line2, accent) {
   screen.box(0, 0, 1, 32, 24, 2, 0x07140c, 0);
   stamp(screen, line1, 2, 20, 2, accent, 2);
   stamp(screen, line2, 2, 9, 2, 0xe7ffd8, 2);
-  screen.box(2, 2, 2, 12, 5, 3, accent, 0);
-  screen.box(14, 2, 2, 22, 4, 3, 0x355c40, 0);
+  screen.box(2, 0, 2, 12, 1, 3, accent, 0);
+  screen.box(14, 0, 2, 22, 1, 3, 0x355c40, 0);
   g.add(toMesh(body, 1 / S));
   g.add(toMesh(screen, 1 / S, [0, 0, 0], glowMat, false));
   return g;
@@ -82,7 +82,8 @@ function makePanel(halfX, halfZ, hex) {
   rim.delBox(-halfX, 0, -halfZ, halfX, 2, halfZ);
   g.add(toMesh(rim, 1 / S));
   const glow = new VoxelModel();
-  glow.box(-halfX, 0, -halfZ, halfX, 1, halfZ, 0xfff6e4, 0);
+  glow.box(-halfX, 0, -halfZ, halfX, 1, halfZ,
+    (x, y, z) => (x + halfX) % 6 === 0 || (z + halfZ) % 4 === 0 ? 0x9aa7b3 : 0xfff6e4, 0);
   const mat = new THREE.MeshBasicMaterial({ vertexColors: true, color: hex });
   g.add(toMesh(glow, 1 / S, [0, 0, 0], mat, false));
   return g;
@@ -532,7 +533,7 @@ function dressRooms(group, fans) {
   mother.rotation.y = Math.PI / 2;
   group.add(mother);
   const clone = makeReadout('78F', '75H', 0x9aecff);
-  clone.position.set(-2.2, 1.25, -23.05);
+  clone.position.set(-4.62, 1.25, -23.05);
   group.add(clone);
   const veg = makeReadout('18/6', 'VEG', 0xfff6d4);
   veg.position.set(16.15, 1.2, -21.6);
@@ -566,7 +567,8 @@ function dressLoft(upper, fans) {
   west.rotation.y = Math.PI / 2;
   upper.add(west);
   const mid = makeReadout('18/6', 'VEG', 0xfff6d4);
-  mid.position.set(-1.6, y + 0.85, -22.85);
+  mid.position.set(4.96, y + 0.36, -21.6);
+  mid.rotation.y = -Math.PI / 2;
   upper.add(mid);
 
   hangSheets(upper, [
@@ -637,21 +639,40 @@ function dressGreenhouse(group) {
   placePanel(group, -16, 1.85, -9.7, 8, 3, 0xc9e6cf);
 }
 
-function dressClouds(group) {
-  const m = new VoxelModel();
-  const spots = [
-    [-18, 16, -6, 8],
-    [10, 17, 8, 7],
-    [26, 15, -14, 6],
-    [-28, 16, 12, 7],
-    [4, 18, 20, 5],
-  ];
-  for (const [x, y, z, r] of spots) {
-    m.sphereShell(Math.round(x * 2), Math.round(y * 2), Math.round(z * 2), r, 3, () => 0xf4f8ff, 0.03, 0.42);
+// Shared soft halos for lanterns and glass. Depth testing keeps them behind walls.
+function makeHalos(group, bulbs, lights) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const ramp = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [radius, alpha] of [[0, 1], [0.2, 0.58], [0.5, 0.14], [1, 0]]) {
+    ramp.addColorStop(radius, 'rgba(255,255,255,' + alpha + ')');
   }
-  const mesh = toMesh(m, 0.5, [0, 0, 0], voxelMaterial, false);
-  mesh.castShadow = false;
-  group.add(mesh);
+  ctx.fillStyle = ramp;
+  ctx.fillRect(0, 0, 64, 64);
+  const map = new THREE.CanvasTexture(canvas);
+  const material = (color) => new THREE.SpriteMaterial({ map, color, transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending });
+  const amber = material(0xffac49);
+  const ice = material(0x50ddff);
+  const halos = new THREE.Group();
+  const add = (mat, x, y, z, size) => {
+    const halo = new THREE.Sprite(mat);
+    halo.position.set(x, y, z);
+    halo.scale.setScalar(size);
+    halos.add(halo);
+  };
+  for (const b of bulbs) add(amber, b.position.x, b.position.y + 0.12, b.position.z, b.position.y > 0.5 ? 1.3 : 2);
+  for (const lamp of lights) add(amber, lamp.position.x, lamp.position.y, lamp.position.z, 2.35);
+  for (const x of [-18.625, -14.375]) for (const z of [5, 8]) add(ice, x, 1.36, z, 2.1);
+  add(ice, -16.5, 0.55, 6.5, 3.25);
+  add(ice, -16.85, 1.9, 4.85, 4);
+  group.add(halos);
+  return (glow) => {
+    halos.visible = glow > 0.01;
+    amber.opacity = glow * 0.68;
+    ice.opacity = glow * 0.55;
+  };
 }
 
 export function attachDressing(group, colliders, estate, spigots) {
@@ -675,6 +696,6 @@ export function attachDressing(group, colliders, estate, spigots) {
   dressWarehouse(group, colliders, estate.warehouse, fans);
   dressShed(group, fans);
   dressGreenhouse(group);
-  dressClouds(group);
-  return { lamps, fans, bulbs, night, spigots };
+  const updateHalos = makeHalos(group, bulbs, night);
+  return { lamps, fans, bulbs, night, spigots, updateHalos };
 }

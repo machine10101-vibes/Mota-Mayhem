@@ -2,7 +2,7 @@ import { VoxelModel, hash3, mix, mulberry, shade } from './voxel.js';
 import { strainOf } from './strains.js';
 
 export const PVS = 0.05;
-const PLANT_RES = 1.5;
+const PLANT_RES = 1.75;
 export const PLANT_VS = 0.06 / PLANT_RES;
 const U = 1.55;
 let K = 1;
@@ -135,8 +135,8 @@ function leaflet(m, bx, by, bz, ang, len, dark, light, droop, fade) {
   const wScale = fine ? K * 1.0 : 1;
   const sScale = fine ? K * 0.72 : 1;
   const maxHalf = (L >= 18 ? 1.5 : L >= 12 ? 1.55 : L >= 7 ? 1.4 : 1.25) * wScale;
-  const vein = mix(light, 0xe7f6a4, 0.55);
-  const blade = mix(dark, light, 0.42);
+  const vein = mix(light, 0xd6ec87, 0.37);
+  const blade = mix(dark, light, 0.58);
   const FL = fine ? L * K : L;
   const fx = fine ? bx * K : bx;
   const fy = fine ? by * K : by;
@@ -164,13 +164,15 @@ function leaflet(m, bx, by, bz, ang, len, dark, light, droop, fade) {
       const envelope = belly * maxHalf;
       const segPos = ((along % seg) + seg) % seg;
       const toothT = segPos / seg;
-      const half = t > 0.9 ? Math.max(0.42, envelope * 0.32) : envelope * (0.12 + 0.88 * toothT);
+      const half = t > 0.9 ? Math.max(0.42, envelope * 0.32) : envelope * (0.55 + 0.45 * toothT);
       if (envelope < 0.2 || Math.abs(across) > half) continue;
       const y = fy + Math.sin(t * Math.PI) * arc * 0.62 - droop * t * t * arc - Math.min(0.9 * (fine ? 1.4 : 1), Math.abs(across) * 0.42);
       const onVein = Math.abs(across) <= veinHalf;
       const onTooth = Math.abs(across) >= half - toothBand;
       const sideVein = !onVein && segPos < seg * 0.4 && Math.abs(across) > 0.5 && t > 0.14 && t < 0.86;
       let col = onVein ? vein : onTooth ? dark : sideVein ? mix(vein, blade, 0.4) : blade;
+      // A folded blade has a lighter shoulder on one side of the midrib.
+      if (!onVein && !onTooth) col = mix(col, across > 0 ? light : dark, 0.35);
       if (fade && t > 0.58) col = mix(col, SUGAR_TIP, (t - 0.58) / 0.42);
       put(ix, y, iz, col, 0.012);
       if (onVein && t > 0.08 && t < 0.9) put(ix, y + 1, iz, vein, 0.01);
@@ -423,7 +425,10 @@ function budBall(m, x, y, z, rad, pal, R, frost) {
         const d = Math.hypot(dx, dz);
         if (d > slice) continue;
         const rim = d > slice - 0.85 * (f > 1 ? 1.2 : 1);
-        let col = rim ? pal[2] : (dx + dy + dz) % 3 === 0 ? pal[1] : pal[0];
+        // Darker lower bracts and clustered highlights retain the strain colour.
+        const fleck = hash3((cx + dx) >> 1, (cy + dy) >> 1, (cz + dz) >> 1, 18);
+        let col = fleck < 0.24 ? pal[1] : fleck > 0.77 ? pal[2] : pal[0];
+        if (rim) col = mix(col, dy > 0 ? pal[2] : pal[1], 0.28);
         if (rim && R() < frost) col = mix(pal[2], FROST, 0.62);
         cell(m, cx + dx, cy + dy, cz + dz, col, 0.03);
       }
@@ -479,10 +484,10 @@ function stackCola(m, x, y, z, dx, dy, dz, count, girth, pal, R, opt) {
 function finishTree(m, spec, R, ready) {
   const stemCol = ready ? mix(0x6a4a24, spec.stem, 0.2) : mix(spec.stem, 0xd7e7a8, 0.16);
   const stemDark = ready ? 0x3a2814 : spec.stemD;
-  const dark = spec.leafDark;
-  const light = spec.leafLight;
+  const dark = mix(spec.leafDark, 0x184d34, 0.36);
+  const light = mix(spec.leafLight, 0x81bd49, 0.27);
   const gold = [0xe8b84a, 0xb88828, 0xf2d56a];
-  const bud = spec.bud.map((c, i) => mix(c, gold[i], ready ? 0.14 : 0.04));
+  const bud = spec.bud.map((c, i) => mix(c, gold[i], ready ? 0.07 : 0.035));
   const late = ready ? 0.88 : 0.05;
   const frost = (ready ? 0.08 : 0.02) * (spec.frost || 1);
   const hairCol = ready

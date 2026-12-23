@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { renderScale } from './display.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import '@fontsource/press-start-2p';
 import './style.css';
@@ -32,14 +33,14 @@ function writePreference(key, value) {
 }
 
 /* ---------------------------------------------------------------- renderer */
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot') });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot') });
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.NoToneMapping;
 $('stage').appendChild(renderer.domElement);
 
 let pixelScale = Number(params.get('px')) || Number(readPreference('mm-pixel')) || 0;
-const autoScale = () => Math.max(2, Math.round(viewSize().h / 440));
+
 const bufSize = new THREE.Vector2();
 let rt = null;
 const post = new THREE.ShaderMaterial({
@@ -64,17 +65,18 @@ const post = new THREE.ShaderMaterial({
       float d = L(vec2(0.0));
       float e = max(max(d - L(vec2(-1.0, 0.0)), d - L(vec2(1.0, 0.0))), max(d - L(vec2(0.0, 1.0)), d - L(vec2(0.0, -1.0))));
       float edge = smoothstep(0.03 * d + 0.45, 0.03 * d + 1.35, e);
+      // Shape the midtones without subtracting a constant from dark colours.
+      // Keep detail in the shaded side of a face and in moonlit foliage.
       vec3 col = c.rgb;
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(luma), col, 1.16);
-      // A restrained warm lift and contrast curve make the voxel palette feel richer.
-      col = (col - 0.5) * 1.06 + 0.5;
-      col += vec3(0.006, 0.005, 0.002);
-      col = mix(col, col * vec3(0.28, 0.32, 0.36), edge * 0.4);
+      col = mix(vec3(luma), col, 1.045);
+      col = max(col, vec3(0.0));
+      col = col * (1.16 + 0.08 * col) / (1.0 + 0.24 * col);
+      col *= 1.0 - edge * 0.22;
       vec3 skyCol = mix(horizon, zenith, clamp(vUv.y * 1.2, 0.0, 1.0));
       col = mix(col, skyCol, smoothstep(far * 0.84, far * 0.995, d));
       vec2 q = vUv - 0.5;
-      col *= 1.0 - dot(q, q) * 0.18;
+      col *= 1.0 - dot(q, q) * 0.26;
       gl_FragColor = vec4(col, 1.0);
       #include <colorspace_fragment>
     }
@@ -92,27 +94,30 @@ function viewSize() {
 function resize() {
   const vs = viewSize();
   const chunky = pixelScale > 1;
-  const dpr = chunky ? 1 : Math.min(window.devicePixelRatio || 1, coarse ? 1.25 : 1.5);
+  const dpr = renderScale(vs.w, vs.h, window.devicePixelRatio, coarse, pixelScale);
   const ps = chunky ? pixelScale : 1;
   const w = Math.max(64, Math.floor(vs.w / ps));
   const h = Math.max(64, Math.floor(vs.h / ps));
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(w, h, false);
+  renderer.setDrawingBufferSize(w, h, dpr);
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   renderer.domElement.style.imageRendering = chunky ? 'pixelated' : 'auto';
   renderer.getDrawingBufferSize(bufSize);
-  if (rt) rt.dispose();
-  const filter = chunky ? THREE.NearestFilter : THREE.LinearFilter;
-  rt = new THREE.WebGLRenderTarget(bufSize.x, bufSize.y, {
-    minFilter: filter,
-    magFilter: filter,
-    samples: chunky ? 0 : coarse ? 2 : 4,
-    depthTexture: new THREE.DepthTexture(bufSize.x, bufSize.y),
-  });
-  post.uniforms.res.value.set(bufSize.x, bufSize.y);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  const filter = chunky ? THREE.NearestFilter : THREE.LinearFilter;
+  const lightAA = coarse || dpr > 1.5 || bufSize.x * bufSize.y > 3_700_000;
+  const samples = chunky ? 0 : Math.min(renderer.capabilities.maxSamples, lightAA ? 2 : 4);
+  if (rt?.width === bufSize.x && rt.height === bufSize.y && rt.samples === samples && rt.texture.minFilter === filter) return;
+  if (rt) rt.dispose();
+  rt = new THREE.WebGLRenderTarget(bufSize.x, bufSize.y, {
+    colorSpace: THREE.SRGBColorSpace,
+    minFilter: filter,
+    magFilter: filter,
+    samples,
+    depthTexture: new THREE.DepthTexture(bufSize.x, bufSize.y),
+  });
+  post.uniforms.res.value.copy(bufSize);
 }
 
 /* ------------------------------------------------------------------- scene */
@@ -126,22 +131,22 @@ const hemi = new THREE.HemisphereLight(0xe7f4ff, 0x7d9a52, 1.43);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0cf, 2.35);
 sun.position.set(-18, 34, 14);
-sun.target.position.set(0, 0, -3);
+sun.target.position.set(6, 1, -4);
 sun.castShadow = true;
-sun.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
-sun.shadow.radius = coarse ? 2 : 3.5;
+sun.shadow.mapSize.set(coarse ? 1536 : 2048, coarse ? 1536 : 2048);
+sun.shadow.radius = coarse ? 1.45 : 1.9;
 const sc = sun.shadow.camera;
-sc.left = -36;
-sc.right = 46;
-sc.top = 26;
-sc.bottom = -34;
+sc.left = -40;
+sc.right = 40;
+sc.top = 36;
+sc.bottom = -36;
 sc.near = 5;
 sc.far = 110;
 sun.shadow.bias = -0.00035;
-sun.shadow.normalBias = 0.04;
+sun.shadow.normalBias = 0.024;
 scene.add(sun, sun.target);
 const fill = new THREE.DirectionalLight(0xc9e2ff, 0.72);
-fill.position.set(22, 14, -18);
+fill.position.set(6, 9, 28);
 scene.add(fill);
 
 /* ------------------------------------------------------------------- state */
@@ -1988,6 +1993,15 @@ function actVeg(pot) {
   return true;
 }
 
+function motaInJars(sale = saleableJars(state.jars, state.buyerOrder)) {
+  return GRADES.reduce((total, grade) => {
+    const count = sale[grade] | 0;
+    total.n += count;
+    total.mota += Math.round(count * gramsFor(grade) * MOTA_PER_G[grade] * seasonalMarketMultiplier(Math.floor(dayClock) + 1));
+    return total;
+  }, { n: 0, mota: 0 });
+}
+
 function actStand() {
   ensureBuyerOrder();
   P.cool = 0.35;
@@ -2006,12 +2020,7 @@ function actStand() {
     return true;
   }
   const sale = saleableJars(state.jars, order);
-  const offer = GRADES.reduce((total, grade) => {
-    const count = sale[grade] | 0;
-    total.n += count;
-    total.mota += Math.round(count * gramsFor(grade) * MOTA_PER_G[grade] * seasonalMarketMultiplier(Math.floor(dayClock) + 1));
-    return total;
-  }, { n: 0, mota: 0 });
+  const offer = motaInJars(sale);
   if (offer.n > 0) {
     for (const g of GRADES) state.jars[g] = Math.max(0, (state.jars[g] | 0) - (sale[g] | 0));
     syncCuredGrams();
@@ -2142,8 +2151,8 @@ function processingMeter(station, progress, status, visible) {
   group.visible = visible;
   if (!visible) return;
   group.position.copy(station.mesh.position);
-  group.position.y += station.nug ? 0.65 : 0.48;
-  group.quaternion.copy(camera.quaternion);
+  // Clear the lid even when the jar pulses. Face this frame's camera after it moves.
+  group.position.y += station.mesh.geometry.boundingBox.max.y * station.mesh.scale.y + 0.13;
   const p = Math.max(0.02, Math.min(1, progress));
   fill.scale.x = p;
   fill.position.x = -0.23 * (1 - p);
@@ -2277,6 +2286,8 @@ function updateShed(dt) {
   W.roof.visible = !(W.owned && (W.contains(P.x, P.z) || (W.open && nearWh)));
   W.forSale.visible = !W.owned;
   world.lot.mesh.visible = !W.owned;
+  const gh = world.greenhouse;
+  gh.glassMesh.visible = !(gh.owned && gh.contains(P.x, P.z));
   const scenery = world.scenery;
   if (scenery) {
     const inH = house.contains(P.x, P.z);
@@ -2314,15 +2325,16 @@ function cannabisSeedGeo(id) {
   return geo;
 }
 
+const ICON_SIZE = 144;
 function ensureBagView() {
   if (bagView) return bagView;
-  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
-  renderer.setSize(80, 80, false);
+  renderer.setSize(ICON_SIZE, ICON_SIZE, false);
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xfff6e0, 0x24331c, 1.2));
-  const sun = new THREE.DirectionalLight(0xfff3d2, 1.45);
+  scene.add(new THREE.HemisphereLight(0xfff6e0, 0x9da1af, 1.65));
+  const sun = new THREE.DirectionalLight(0xfff3d2, 2.1);
   sun.position.set(2.4, 4.2, 3.2);
   scene.add(sun);
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), voxelMaterial);
@@ -2376,8 +2388,8 @@ function addBagSlot(grid, item) {
   if (item.select) el.type = 'button';
   el.className = 'bag-slot' + (item.on ? ' on' : '');
   const canvas = document.createElement('canvas');
-  canvas.width = 80;
-  canvas.height = 80;
+  canvas.width = ICON_SIZE;
+  canvas.height = ICON_SIZE;
   const name = document.createElement('span');
   name.textContent = item.label;
   const count = document.createElement('b');
@@ -2457,7 +2469,7 @@ function renderBagIcons(time) {
     view.camera.lookAt(0, 0, 0);
     view.camera.updateProjectionMatrix();
     view.renderer.render(view.scene, view.camera);
-    icon.ctx.clearRect(0, 0, 80, 80);
+    icon.ctx.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
     icon.ctx.drawImage(view.renderer.domElement, 0, 0);
   }
 }
@@ -3534,6 +3546,14 @@ const SEASON_GROUND = {
   winter: new THREE.Color(0x74899a),
 };
 
+const SUN_DAY = new THREE.Color(0xfff1d6);
+const SUN_LOW = new THREE.Color(0xffa059);
+const MOON = new THREE.Color(0x97baff);
+const SKY_DAY = new THREE.Color(0xe2f2ff);
+const SKY_NIGHT = new THREE.Color(0x899fdf);
+const BOUNCE_DAY = new THREE.Color(0xffdca8);
+const BOUNCE_NIGHT = new THREE.Color(0x776598);
+
 function updateDay(dt) {
   if (!world || state.mode === 'loading') return;
   dayClock += dt / DAY_LEN;
@@ -3545,19 +3565,23 @@ function updateDay(dt) {
   const night = nightIntensity(t);
   const rising = Math.cos(t * Math.PI * 2) > 0;
   const warm = Math.max(0, 1 - Math.abs(elev) / 0.4) * (1 - night);
-  sun.position.set(Math.cos(az) * 40, 6 + Math.max(elev, 0) * 36, Math.sin(az) * 28);
-  sun.intensity = THREE.MathUtils.lerp(2.35, 0.22, night);
-  sun.color.setHex(warm > 0.45 ? 0xffb07a : night > 0.6 ? 0x9eb6dd : 0xfff0cf);
-  hemi.intensity = THREE.MathUtils.lerp(1.35, 0.5, night);
-  hemi.color.setHex(night > 0.55 ? 0x24345c : 0xe7f4ff);
-  hemi.groundColor.setHex(night > 0.55 ? 0x1a2414 : 0x7d9a52).lerp(SEASON_GROUND[calendar.id], 0.16);
-  fill.intensity = THREE.MathUtils.lerp(0.62, 0.12, night);
+  // A low, cool moon keeps silhouettes and shadows legible after sunset.
+  sun.position.set(6 + Math.cos(az) * 46, 14 + Math.max(elev, 0) * 33 + night * 16, 13 + Math.sin(az) * 16);
+  sun.intensity = THREE.MathUtils.lerp(2.25, 0.61, night);
+  sun.color.copy(SUN_DAY).lerp(SUN_LOW, warm).lerp(MOON, night);
+  hemi.intensity = THREE.MathUtils.lerp(1.27, 0.77, night);
+  hemi.color.copy(SKY_DAY).lerp(SKY_NIGHT, night);
+  hemi.groundColor.copy(BOUNCE_DAY).lerp(SEASON_GROUND[calendar.id], 0.34).lerp(BOUNCE_NIGHT, night);
+  fill.intensity = THREE.MathUtils.lerp(0.65, 0.18, night);
   post.uniforms.zenith.value.copy(COL_DAY_Z).lerp(COL_NIGHT_Z, night).lerp(SEASON_SKY[calendar.id], 0.12);
   post.uniforms.horizon.value.copy(COL_DAY_H).lerp(COL_DUSK_H, warm * 0.85).lerp(COL_NIGHT_H, night).lerp(SEASON_HORIZON[calendar.id], 0.12);
   scene.background.copy(post.uniforms.zenith.value);
   scene.fog.color.copy(post.uniforms.horizon.value);
   const glow = THREE.MathUtils.smoothstep(night, 0.2, 0.75);
-  for (const lamp of world.scenery?.night || []) lamp.intensity = glow * 2.3;
+  world.windowLight.opacity = glow * 0.84;
+  world.windowLight.visible = glow > 0.01;
+  world.scenery.updateHalos(glow);
+  for (const lamp of world.scenery?.night || []) lamp.intensity = glow * 5.8;
   if (world.moonGarden?.glow) world.moonGarden.glow.intensity = glow * 1.45;
   let phase = 'DAY';
   if (elev < -0.02) phase = 'NIGHT';
@@ -3606,7 +3630,7 @@ function frame(now) {
   }
   if (pressed.has('KeyH') && state.mode === 'play') toggleHelp();
   if (pressed.has('BracketLeft') || pressed.has('BracketRight')) {
-    const cur = pixelScale || autoScale();
+    const cur = pixelScale || 1;
     pixelScale = THREE.MathUtils.clamp(cur + (pressed.has('BracketRight') ? 1 : -1), 1, 5);
     writePreference('mm-pixel', pixelScale);
     resize();
@@ -3681,6 +3705,10 @@ function frame(now) {
   }
   particles.update(dt);
   updateCamera(dt);
+  if (!world.shed.roof.visible) {
+    for (const station of world.shed.hooks) station.meter?.group.quaternion.copy(camera.quaternion);
+    for (const station of world.shed.cureJars) station.meter?.group.quaternion.copy(camera.quaternion);
+  }
   updateTokens(time);
   updateTarget();
   updateBadges();
@@ -3777,7 +3805,7 @@ function pixelLabel() {
 }
 
 function stepPixels(dir) {
-  const cur = pixelScale || autoScale();
+  const cur = pixelScale || 1;
   pixelScale = THREE.MathUtils.clamp(cur + dir, 1, 5);
   writePreference('mm-pixel', pixelScale);
   resize();

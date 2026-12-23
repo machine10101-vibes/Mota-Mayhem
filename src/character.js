@@ -169,6 +169,15 @@ function buildLeg(side) {
   m.box(cx0, 1, -3, cx1, 2, -2, C.bootD, 0.02);
   m.box(cx0, 1, 3, cx1, 2, 6, C.bootD, 0.02);
   for (let z = 1; z < 5; z += 2) m.box(cx0 + 1, 4, z, cx1 - 1, 5, z + 1, C.lace, 0.02);
+  // Contrasting welt, metal eyelets, and a reinforced leather toe.
+  for (const x of [cx0, cx1 - 1]) {
+    m.set(x, 4, 3, C.gold, 0);
+    m.set(x, 4, 1, C.gold, 0);
+  }
+  for (let x = cx0 + 1; x < cx1 - 1; x++) {
+    m.set(x, 3, 5, shade(C.boot[0], 1.27), 0.02);
+    m.set(x, 1, 5, shade(C.boot[0], 0.85), 0.015);
+  }
   return m;
 }
 
@@ -182,6 +191,17 @@ function buildTorso() {
     m.box(sx, 24, -3, sx + 2, 25, 4, C.green[1], 0.03);
     m.box(sx, 20, -3, sx + 2, 24, -2, C.green[1], 0.03);
     m.box(sx, 24, 3, sx + 2, 25, 4, C.green[1], 0.03);
+  }
+  // A stitched utility belt wraps around the bib and carries the tool pouch.
+  m.box(-6, 14, -4, 6, 16, 4, C.bootD, 0.025);
+  m.box(-2, 14, 4, 2, 16, 5, C.gold, 0.01);
+  m.box(-1, 14, 5, 1, 15, 6, C.bootD, 0.01);
+  m.box(3, 12, 3, 6, 16, 5, C.boot[0], 0.025);
+  m.box(3, 15, 5, 6, 16, 6, C.lace, 0);
+  m.set(4, 14, 5, C.gold, 0);
+  for (const x of [-5, 4]) {
+    m.box(x, 13, -5, x + 1, 17, -4, C.cuff, 0.02);
+    m.set(x, 15, -5, C.gold, 0);
   }
   m.box(-3, 17, 4, 3, 22, 5, C.pocket, 0.03);
   for (let r = 0; r < LEAF_POCKET.length; r++)
@@ -229,10 +249,14 @@ function buildHead() {
   eye(1);
   m.set(-4, 32, 5, 0x14260f, 0);
   m.set(2, 32, 5, 0x14260f, 0);
-  m.set(-4, 32, 6, 0xffffff, 0);
-  m.set(2, 32, 6, 0xffffff, 0);
-  m.delBox(-4, 32, 6, -3, 33, 7);
-  m.delBox(2, 32, 6, 3, 33, 7);
+  for (const x of [-4, 2]) {
+    m.set(x, 31, 5, 0x153527, 0);
+    m.set(x + 1, 31, 5, 0x63c684, 0);
+  }
+  for (const x of [-6, 4]) {
+    m.set(x, 30, 5, shade(C.blush, 0.82), 0);
+    m.set(x + 1, 29, 5, shade(C.blush, 0.85), 0);
+  }
   const browY = [34, 35, 35, 35, 34];
   for (let i = 0; i < 5; i++) {
     m.set(-5 + i, browY[i], 6, C.brow, 0.03);
@@ -272,7 +296,7 @@ function buildHat(m) {
       if (r > R) continue;
       if (r > R - 2.5) {
         m.set(x, 39, z, shade(brimTop(x, z), 0.62), 0.03);
-        m.set(x, 40, z, brimTop(x, z), 0.03);
+        m.set(x, 40, z, r > R - 0.85 ? shade(C.hatBand, 1.14) : brimTop(x, z), 0.025);
       } else {
         m.set(x, 40, z, shade(brimTop(x, z), 0.8), 0.03);
         m.set(x, 41, z, brimTop(x, z), 0.03);
@@ -294,6 +318,17 @@ function buildHat(m) {
         if (y >= 47 && outer) col = shade(col, 1.12);
         m.set(x, y, z, col, 0.03);
       }
+  // Top button, radial seams and a pair of brass ventilation eyelets.
+  m.box(-1, 49, -1, 1, 50, 1, C.hatBand, 0.02);
+  for (let x = -8; x <= 7; x++) for (let z = -8; z <= 7; z++) {
+    if (Math.abs(x + 0.5) !== Math.abs(z + 0.5)) continue;
+    for (let y = 48; y >= 43; y--) {
+      if (!inCrown(x, y, z)) continue;
+      m.set(x, y, z, shade(C.hat[1], 0.8), 0.02);
+      break;
+    }
+  }
+  for (const x of [-8, 7]) for (const z of [-3, 2]) m.set(x, 44, z, C.gold, 0.01);
   const LEAF6 = ['...XX...', 'X..XX..X', 'XX.XX.XX', '.XXXXXX.', '..XXXX..', '...XX...'];
   for (let r = 0; r < LEAF6.length; r++) {
     const y = 47 - r;
@@ -327,7 +362,10 @@ function buildArm(side) {
 function buildCan() {
   const m = new VoxelModel();
   m.box(6, 8, 4, 12, 14, 10, 0x4f86b8, 0.04);
-  m.box(6, 13, 4, 12, 14, 10, 0x74a6d4, 0.03);
+  m.box(6, 13, 4, 12, 14, 10, 0x8fc3df, 0.03);
+  m.box(7, 13, 5, 11, 14, 9, 0x215477, 0.02);
+  m.box(6, 9, 4, 12, 10, 10, 0x95c7dd, 0.015);
+  m.box(7, 14, 16, 11, 16, 17, 0xe3b363, 0.015);
   m.box(8, 12, 10, 10, 13, 14, 0x4f86b8, 0.03);
   m.box(8, 13, 12, 10, 14, 16, 0x4f86b8, 0.03);
   m.box(8, 14, 15, 10, 15, 17, 0x9ac4e8, 0.03);
@@ -369,6 +407,11 @@ export function createPlayer(look) {
   const legR = mk(buildLeg(1), [3.5, 13, 0], rig);
   const torso = mk(buildTorso(), hipP, rig);
   const head = mk(buildHead(), [0, 25, 0], torso, hipP);
+  // Sub-voxel catchlights preserve the iris colour at character-menu zoom.
+  const glints = new VoxelModel();
+  for (const x of [-4, 2]) glints.box(x * 4 + 2, 31, 24, x * 4 + 4, 33, 25, 0xffffff, 0);
+  const glintMesh = toMesh(glints, S / 4, [0, 0, 0], new THREE.MeshBasicMaterial({ color: 0xfffdf4 }), false);
+  head.add(glintMesh);
   const armL = mk(buildArm(-1), [-8, 24, 0], torso, hipP);
   const armR = mk(buildArm(1), [8, 24, 0], torso, hipP);
   const canMesh = toMesh(buildCan(), S, [8, 24, 0]);

@@ -370,6 +370,10 @@ function buildNftTube() {
   }
   m.box(x0 - 1, 1, -3, x0 + 2, R * 2 - 1, 4, 0xc5cbc6, 0.02);
   m.box(x1 - 2, 1, -3, x1 + 1, R * 2 - 1, 4, 0xc5cbc6, 0.02);
+  for (const x of [x0 + 2, x1 - 4]) {
+    m.box(x, 1, -4, x + 2, 8, 5, 0x308083, 0.02);
+    m.box(x, 3, 5, x + 2, 6, 6, 0xe1ad57);
+  }
   for (const cx of centers) {
     m.box(cx - 3, R * 2 - 1, -3, cx + 4, R * 2 + 2, 4, 0x1c2918, 0.03);
     addRootCube(m, cx, R * 2 + 1, 0);
@@ -383,9 +387,14 @@ function buildComputer() {
   m.box(-12, 0, -6, 12, 8, 7, 0x5c4030, 0.03);
   m.box(-14, 8, -7, 14, 10, 8, 0xc4a06a, 0.02);
   m.box(-7, 10, -6, 7, 22, -3, 0x161c14, 0.02);
-  m.box(-6, 11, -3, 6, 21, -2, 0x9dff6a, 0.01);
+  m.box(-6, 11, -3, 6, 21, -2, 0x18374a, 0.01);
+  for (let i = 0; i < 5; i++) {
+    m.box(i * 2 - 5, 13, -3, i * 2 - 4, 14 + [1, 3, 2, 4, 5][i], -2, 0x61dbbb, 0);
+    m.set(i * 2 - 5, 19, -3, 0xb4eeeb, 0);
+  }
   m.box(-1, 10, -3, 1, 12, -1, 0x2a2a2a, 0.02);
   m.box(-6, 10, 1, 6, 11, 5, 0x242424, 0.02);
+  for (let i = 0; i < 5; i++) m.set(i * 2 - 5, 10, 2, 0x8aa3a5, 0);
   m.box(8, 10, -5, 13, 20, 1, 0x2c3338, 0.02);
   m.box(9, 15, 1, 12, 17, 2, 0x7dff6a, 0.01);
   return m;
@@ -433,7 +442,15 @@ function buildHouseInterior(group, colliders, cutaway) {
   const splitL = -5.48;
   const splitR = 5.32;
   const floor = (x0, x1, col) => {
-    m.box(vx(x0), 8, vx(zBack + 0.15), vx(x1), 12, vx(zFront), (x, y, z) => (Math.floor(z / 4) % 2 === 0 ? col : shade(col, 0.9)), 0.04);
+    m.box(vx(x0), 8, vx(zBack), vx(x1), 12, vx(zFront), (x, y, z) => {
+      if (x0 === splitL) {
+        if (x % 16 === 0 || z % 16 === 0) return 0x829d9e;
+        if (Math.abs(x) === 67 || z === -285) return 0x378787;
+        return (Math.floor(x / 16) + Math.floor(z / 16)) & 1 ? col : 0xbad1ce;
+      }
+      if (z % 6 === 0 || (x + (Math.floor(z / 6) & 1) * 16) % 32 === 0) return shade(col, 0.72);
+      return shade(col, 0.92 + hash3(x >> 5, 1, Math.floor(z / 6)) * 0.13);
+    }, 0.025);
   };
   floor(xWest, splitL, 0x3f5c34);
   floor(splitL, splitR, 0xd5ddd4);
@@ -451,10 +468,24 @@ function buildHouseInterior(group, colliders, cutaway) {
   };
   divider(splitL);
   divider(splitR);
+  for (const cx of [-11, 0, 11]) {
+    const x = vx(cx);
+    const z = vx(zBack);
+    const accent = cx === 0 ? 0x31888e : 0x477159;
+    m.box(x - 80, 14, z, x + 80, 17, z + 1, accent);
+    m.box(x - 80, 47, z, x + 80, 49, z + 1, accent);
+    for (const offset of [-74, 72]) m.box(x + offset, 15, z, x + offset + 3, 48, z + 2, 0x80624c);
+  }
   paintWall(m, 'MOTHER', vx(-11), 36, vx(zBack) - 1, 2, 0xf3e7b0);
   paintWall(m, 'CLONE', vx(0), 36, vx(zBack) - 1, 2, 0x145e6a);
   paintWall(m, 'VEG', vx(11), 36, vx(zBack) - 1, 2, 0xf3e7b0);
   m.box(vx(9.6), 12, vx(-20.3), vx(12.4), 13, vx(-19.6), 0x3a4038, 0.02);
+  // Feed pipes terminate at the ends of the two existing tube rows.
+  m.box(-54, 15, -342, -52, 17, -306, 0x2c677a);
+  for (const z of [-342, -307]) {
+    m.box(-54, 15, z, -38, 17, z + 2, 0x388997);
+    m.box(-47, 14, z - 1, -44, 19, z + 3, 0xc88849);
+  }
   place(group, m, 1 / S, 0, 0, 0);
   for (const x of [-14.6, 0.1, 14.4]) place(group, buildSconce(), 1 / S, x, 1.55, -22.55);
   place(group, buildLightStand(), 1 / S, 6.35, 0.75, -16.35);
@@ -584,7 +615,12 @@ function buildLoft(group, push) {
   m.box(x0, y0, z0, x1, y1, z1, (x, y, z) => {
     if (y === y0) return 0xe4d8c0;
     const tile = (Math.floor(x / 8) + Math.floor(z / 8)) % 2;
-    if (x < splitR) return tile ? 0xc49a62 : 0xb58850;
+    if (x < splitL) return tile ? 0xc49a62 : 0xb58850;
+    if (x < splitR) {
+      if (x % 16 === 0 || z % 16 === 0) return 0x405763;
+      if (Math.abs(x) === 65 || z === -284) return 0x74bfb2;
+      return tile ? 0x59737f : 0x607e86;
+    }
     const plank = Math.floor(x / 4);
     return plank % 2 ? 0x8d6a45 : 0xa88358;
   }, 0.04);
@@ -611,6 +647,25 @@ function buildLoft(group, push) {
   edge(x0, z0, x0 + 5, z1);
   edge(x1 - 5, z0, x1, z1);
   edge(x0, z1 - 5, x1, z1);
+  // Lab supply cabinets and a backlit wall panel, clear of the central bench.
+  for (const x of [-72, 40]) {
+    m.box(x, y1 + 1, z0 + 5, x + 32, y1 + 15, z0 + 12, 0x233d4b);
+    m.box(x - 1, y1 + 15, z0 + 5, x + 33, y1 + 17, z0 + 13, 0xc2e3d8);
+    for (let i = 0; i < 3; i++) {
+      const left = x + 1 + i * 10;
+      m.box(left, y1 + 3, z0 + 12, left + 9, y1 + 14, z0 + 13, 0x527982);
+      m.box(left + 3, y1 + 11, z0 + 13, left + 6, y1 + 12, z0 + 14, 0xd1deda);
+      m.box(left + 2, y1 + 17, z0 + 7, left + 6, y1 + 22 + i, z0 + 11, [0x69c4a1, 0xb698d8, 0xe3aa64][i]);
+      m.box(left + 3, y1 + 22 + i, z0 + 8, left + 5, y1 + 24 + i, z0 + 10, 0xe9e7d1);
+    }
+  }
+  m.box(-37, y1 + 6, z0 + 5, 37, y1 + 30, z0 + 6, 0x172e3b);
+  for (let x = -34; x < 34; x++) {
+    const h = Math.round(7 * Math.sin(x * 0.19));
+    if (x % 3 === 0) m.box(x, y1 + 18 - Math.abs(h), z0 + 6, x + 1, y1 + 19 + Math.abs(h), z0 + 7, 0x639799);
+    m.box(x, y1 + 18 + h, z0 + 6, x + 1, y1 + 20 + h, z0 + 7, 0x76f8cc);
+    m.box(x, y1 + 18 - h, z0 + 6, x + 1, y1 + 20 - h, z0 + 7, 0xd2a2fc);
+  }
   paintFlat(m, 'VEG', vx(-10.4), vx(-16.15), y1, 2, 0xf3e7b0);
   paintFlat(m, 'BREED', vx(0), vx(-16.15), y1, 2, 0xc6f56a);
   paintFlat(m, 'SHOP', vx(11.2), vx(-16.15), y1, 2, 0xc6f56a);
@@ -645,7 +700,12 @@ function buildLoft(group, push) {
   labBench.box(-12, 16, -7, 12, 25, -5, 0x243b35, 0.02);
   labBench.box(-10, 18, -4, 10, 23, -3, 0x86d8b4, 0.01);
   labBench.box(-3, 16, 0, 3, 19, 5, 0xc6f56a, 0.02);
-  paintWall(labBench, 'DNA', 0, 34, 9, 1, 0xc6f56a);
+  labBench.box(-21, 4, 8, 21, 14, 9, 0x16363d);
+  paintWall(labBench, 'DNA', 0, 8, 9, 1, 0x97f1c4);
+  for (const x of [-17, -13, 13, 17]) {
+    labBench.box(x, 16, 1, x + 2, 23, 3, x < 0 ? 0x80c7ea : 0xb194de);
+    labBench.box(x, 22, 1, x + 2, 24, 3, 0xf9deb2);
+  }
   place(upper, labBench, 1 / S, breeder.x, LOFT.y, -16.25);
   place(upper, buildChair(), 1 / S, 13.5, LOFT.y, -19.85);
   place(upper, buildShelf(), 1 / S, 14.55, LOFT.y, -18.15);
@@ -714,7 +774,11 @@ function buildWarehouseParts() {
     if (y % 5 === 0) return 0x66707a;
     return (Math.floor(x / 6) + Math.floor(z / 6)) % 2 === 0 ? 0x8b949e : 0x7a848e;
   };
-  shell.box(-hx + 2, 0, -hz + 2, hx - 2, 2, hz - 2, (x, y, z) => ((x + z) % 8 === 0 ? 0x8e9398 : 0xa3a8ad), 0.03);
+  shell.box(-hx + 2, 0, -hz + 2, hx - 2, 2, hz - 2, (x, y, z) => {
+    if (x % 12 === 0 || z % 12 === 0) return 0x46545d;
+    if (Math.abs(z) === 14 || Math.abs(z) === 24) return 0xe8b558;
+    return 0x71808b;
+  }, 0.03);
   const stripe = (x, y, z) => (y > 6 && y < 10 ? 0x2f7f4a : metal(x, y, z));
   shell.box(-hx, 0, -hz, -hx + 3, H, hz, stripe, 0.03);
   shell.box(hx - 3, 0, -hz, hx, H, hz, stripe, 0.03);
@@ -727,14 +791,34 @@ function buildWarehouseParts() {
   glass.box(-hx + 1, 18, 24, -hx + 2, 34, 46, 0xc5e7f6, 0.01);
   glass.box(-hx + 1, 18, -46, -hx + 2, 34, -24, 0xc5e7f6, 0.01);
   glass.box(-20, 18, hz - 2, 20, 34, hz - 1, 0xc5e7f6, 0.01);
-  for (const lz of [-38, 0, 38]) shell.box(-50, 2, lz - 9, 44, 6, lz + 9, 0x4a5450, 0.03);
+  for (const lz of [-38, 0, 38]) {
+    shell.box(-50, 2, lz - 9, 44, 6, lz + 9, 0x33434b, 0.03);
+    for (const edge of [-9, 8]) shell.box(-50, 5, lz + edge, 44, 7, lz + edge + 1, 0x98b1b9);
+    for (const cx of [-42, -4, 35]) {
+      shell.box(cx - 6, 6, lz - 6, cx + 6, 8, lz + 6, 0x748b88);
+      shell.box(cx - 5, 7, lz - 5, cx + 5, 9, lz + 5, 0x493527);
+      shell.box(cx - 2, 6, lz + 8, cx + 2, 7, lz + 9, 0x63edd8);
+    }
+    for (const x of [-48, 41]) {
+      shell.box(x, 6, lz - 1, x + 2, 41, lz + 2, 0x394a55);
+      shell.box(x - 1, 33, lz - 2, x + 3, 35, lz + 3, 0xc78c3a);
+    }
+    shell.box(-48, 39, lz - 2, 43, 41, lz + 3, 0x34434b);
+    for (let x = -44; x < 40; x += 9) shell.box(x, 40, lz - 2, x + 6, 41, lz + 3, 0x89959d);
+  }
+  for (let x = -75; x < hx; x += 24) {
+    shell.box(x, 3, -hz + 3, x + 3, H, -hz + 6, 0x384b56);
+    shell.box(x, 4, -hz + 5, x + 3, 13, -hz + 7, 0xf6b941);
+  }
+  shell.box(-hx, 27, -hz + 5, hx, 29, -hz + 7, 0xca8444);
   paintWall(shell, 'WAREHOUSE', 0, 30, hz, 2, 0xf3e7b0);
   roof.box(-hx - 3, H - 1, -hz - 3, hx + 3, H + 2, hz + 3, 0x3a4450, 0.03);
   roof.box(-hx - 1, H + 2, -3, hx + 1, H + 5, 3, 0x2f7f4a, 0.02);
   for (let x = -hx; x <= hx; x += 18) roof.box(x, H - 4, -hz, x + 2, H, hz, 0x2c3540, 0.02);
   const bulbs = new VoxelModel();
   for (const lz of [-38, 0, 38]) {
-    bulbs.box(-46, 37, lz - 1, 40, 40, lz + 2, 0xffffff, 0);
+    bulbs.box(-46, 37, lz - 2, 40, 39, lz + 3, 0xffffff, 0);
+    bulbs.box(-45, 41, lz, 40, 42, lz + 1, 0xffffff, 0);
   }
   const sw = new VoxelModel();
   sw.box(-80, 14, 22, -77, 24, 28, 0x2c322c, 0.02);
@@ -757,7 +841,7 @@ function buildWarehouse(group, colliders) {
   const glassMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.32, depthWrite: false });
   const glass = place(group, parts.glass, 1 / U, WH.x, 0, WH.z, 0, glassMat, false);
   glass.renderOrder = 2;
-  const bulbMat = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xb48cff });
+  const bulbMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xb48cff });
   const bulbs = place(group, parts.bulbs, 1 / U, WH.x, 0, WH.z, 0, bulbMat, false);
   place(group, parts.sw, 1 / U, WH.x, 0, WH.z);
   const forSale = place(group, buildSaleBanner(), 1 / 14, WH.x, 1.15, WH.z + WH.hz + 0.08);
