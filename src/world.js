@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VoxelModel, hash3, mulberry, noise2, shade, mix, toMesh, toChunkedMeshes, voxelMaterial } from './voxel.js';
-import { buildHangNug, buildPlant, PLANT_VS, PVS } from './plants.js';
+import { buildHangNug, PVS } from './plants.js';
 import { attachEstate, HOUSE, LOFT } from './estate.js';
 import { attachDressing } from './dressing.js';
 import { STRAIN_IDS } from './strains.js';

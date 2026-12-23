@@ -56,8 +56,9 @@ this browser under that account. The game is connected to the Mota Mayhem Supaba
 - `src/voxel.js` - voxel mesher with face culling, baked per-vertex ambient occlusion, per-voxel colour jitter,
   and spatial chunking for frustum culling.
 - `src/character.js` - the hero (bucket hat with leaf, plaid shirt, leaf-pocket overalls, boots), animated rig.
-- `src/plants.js` - procedural cannabis plants for 5 growth stages. Blue Dream stays green; Granddaddy Purple flowers purple.
-- `src/strains.js` - the two starter strains. `src/save.js` writes the grow to local storage under the email account. `src/wallet/` checks the email sign-in and a connected Klever wallet. `supabase/` holds the garden tables and the grower function.
+- `src/living-plant.js` builds five botanical growth stages with curved leaf blades, branching stems, flower clusters and surface frost. Matching plants share indexed geometry.
+- `src/plants.js` builds the voxel seeds and harvested flowers.
+- `src/strains.js` - seven base strains and saved hybrids. `src/save.js` writes the grow to local storage under the email account. `src/wallet/` checks the email sign-in and a connected Klever wallet. `supabase/` holds the garden tables and the grower function.
 - `src/world.js` - backyard: ground, fence, house, porch, beds, shed, greenhouse, props, trees.
 - `src/main.js` - full-resolution picture with multisampled edges, a soft sky gradient, and depth outlines. `[` and `]` switch back to the chunky pixel scale. Entering the grow calls the browser's fullscreen mode on the tap or key that starts play, with no extra options the browser might reject. A later tap asks again if the bar is still up.
 

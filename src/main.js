@@ -5,7 +5,8 @@ import '@fontsource/press-start-2p';
 import './style.css';
 import { createPlayer, LOOK_KEYS, LOOK_OPTIONS, normalizeLook } from './character.js';
 import { BEDS, buildWorld, SLOT_OFFSETS } from './world.js';
-import { buildCannabisSeed, buildPlant, PLANT_VS, PVS } from './plants.js';
+import { buildCannabisSeed, PVS } from './plants.js';
+import { plantGeometry, plantMaterial, plantMesh } from './living-plant.js';
 import { VoxelModel, toMesh, voxelMaterial } from './voxel.js';
 import { buildMotaToken, buildNutrientBottle, buildRootCube, HOUSE, LOFT, MOTA_PER_G, SEED_PACK, SUPPLIES, UNLOCK, WAREHOUSE_PRICE } from './estate.js';
 import { Particles, Butterflies, Fireflies } from './fx.js';
@@ -182,7 +183,6 @@ const slotsData = [];
 const plantMeshes = [];
 const whData = [];
 const whMeshes = [];
-const geoCache = new Map();
 const marker = new THREE.Group();
 
 const GROW = 6;
@@ -214,17 +214,6 @@ function paintLights(W = world?.warehouse) {
   if (W.flowerScreen) W.flowerScreen.visible = flower;
   const wh = world?.scenery?.lamps?.wh;
   if (wh) wh.color.setHex(hex);
-}
-
-function plantGeo(stage, strain) {
-  const id = strainOf(strain).id;
-  const k = stage + ':' + id;
-  let g = geoCache.get(k);
-  if (!g) {
-    g = buildPlant(stage, id).build(PLANT_VS, [0, 0, 0]);
-    geoCache.set(k, g);
-  }
-  return g;
 }
 
 let saveDirty = false;
@@ -805,9 +794,7 @@ function initSlots() {
   world.slots.forEach((s, i) => {
     const d = { state: 'empty', stage: 0, prog: 0, water: 0, waterVis: 0, stress: 0, age: 0, strain: 'bd', pop: 1, rot: ((i * 2654435761) % 628) / 100, fromClone: false, locked: (i / 4 | 0) !== 0 };
     slotsData.push(d);
-    const mesh = new THREE.Mesh(plantGeo(0, d.strain), voxelMaterial);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    const mesh = plantMesh(0, d.strain);
     mesh.position.set(s.x, s.y + 0.1, s.z);
     mesh.rotation.y = d.rot;
     mesh.visible = false;
@@ -821,9 +808,7 @@ function initWarehouse() {
   world.warehouse.slots.forEach((s, i) => {
     const d = { state: 'empty', stage: 0, prog: 0, water: 0, stress: 0, age: 0, strain: 'bd', pop: 1, fromClone: false };
     whData.push(d);
-    const mesh = new THREE.Mesh(plantGeo(0, d.strain), voxelMaterial);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    const mesh = plantMesh(0, d.strain);
     mesh.position.set(s.x, s.y, s.z);
     mesh.visible = false;
     scene.add(mesh);
@@ -838,7 +823,7 @@ function setStage(i, stage) {
   d.prog = 0;
   d.pop = 0;
   d.holdVeg = false;
-  plantMeshes[i].geometry = plantGeo(stage, d.strain);
+  plantMeshes[i].geometry = plantGeometry(stage, d.strain, d);
   if (stage >= 4) {
     d.state = 'ripening';
     d.ripe = 0;
@@ -861,7 +846,7 @@ function finishStage(d, mesh, indoor) {
     d.state = 'ripening';
     d.ripe = 0;
   }
-  mesh.geometry = plantGeo(d.stage, d.strain);
+  mesh.geometry = plantGeometry(d.stage, d.strain, d);
 }
 
 function gradeOf(d) {
@@ -878,9 +863,8 @@ function gramsFor(grade) {
 
 const GREENHOUSE_PRICE = 520;
 const MOON_GARDEN_PRICE = 360;
-const PLANT_TOP = [0.82, 1.36, 1.78, 2.26, 3.28];
 const plantBits = {
-  frostGeo: new THREE.SphereGeometry(0.07, 6, 4),
+  empty: new THREE.BufferGeometry(),
   ringGeo: new THREE.RingGeometry(0.18, 0.36, 6),
   ringMat: new THREE.MeshBasicMaterial({ color: 0xe7c27a, side: THREE.DoubleSide }),
   postGeo: new THREE.BoxGeometry(0.07, 0.58, 0.07),
@@ -888,14 +872,9 @@ const plantBits = {
 };
 
 function rigPlant(mesh) {
-  mesh.material = voxelMaterial.clone();
-  const frostMat = new THREE.MeshBasicMaterial({ color: 0xf7fbee });
-  const frost = new THREE.Group();
-  for (const [x, z] of [[0.16, 0], [-0.12, 0.12], [0.02, -0.16], [0.14, 0.14]]) {
-    const dot = new THREE.Mesh(plantBits.frostGeo, frostMat);
-    dot.position.set(x, 0, z);
-    frost.add(dot);
-  }
+  mesh.material = plantMaterial.clone();
+  const frostMat = new THREE.PointsMaterial({ color: 0xf7fbee, size: 0.012, depthWrite: false });
+  const frost = new THREE.Points(plantBits.empty, frostMat);
   frost.visible = false;
   mesh.add(frost);
   const ring = new THREE.Mesh(plantBits.ringGeo, plantBits.ringMat);
@@ -941,29 +920,29 @@ function presentPlant(mesh, d, i, time, dt, anchor) {
   d.pop = Math.min(1, d.pop + dt * 2.4);
   const back = 1 + 1.70158;
   const e = 1 + back * Math.pow(d.pop - 1, 3) + 1.70158 * Math.pow(d.pop - 1, 2);
-  const sc = (0.2 + 0.8 * e) * (strainOf(d.strain).stature || 1);
-  const wide = d.topped ? 1.5 : 1;
-  const tall = d.topped ? 0.6 : 1;
-  const trim = d.lollipop ? 0.76 : 1;
-  mesh.scale.set(sc * wide * trim, sc * tall, sc * wide * trim);
+  // Only a newly planted sprout emerges from the soil. Older stages maintain
+  // their stature through the transition and expand gradually between swaps.
+  const emergence = d.stage === 0 ? 0.2 + 0.8 * e : 0.86 + 0.14 * e;
+  const progress = d.holdVeg ? 1 : d.stage === 4 ? 0 : Math.min(1, d.prog);
+  const sc = emergence * (1 + 0.09 * progress) * (strainOf(d.strain).stature || 1);
+  mesh.geometry = plantGeometry(d.stage, d.strain, d);
+  mesh.scale.setScalar(sc);
   const sway = Math.sin(time * 1.4 + i * 1.7) * 0.022 * (0.4 + d.stage * 0.3);
   const dry = d.water <= 0;
   const thirst = d.water <= 0.7;
-  mesh.rotation.z = sway + (d.trained ? 0.62 : 0);
-  mesh.rotation.x = Math.cos(time * 1.1 + i) * 0.015 * (0.4 + d.stage * 0.3) + (dry ? 0.58 : thirst ? 0.24 : 0);
+  mesh.rotation.z = sway;
+  mesh.rotation.x = Math.cos(time * 1.1 + i) * 0.015 * (0.4 + d.stage * 0.3) + (dry ? 0.24 : thirst ? 0.09 : 0);
   mesh.material.color.setHex(plantTint(d));
   const rig = mesh.userData.rig;
   if (!rig) return;
-  const top = PLANT_TOP[d.stage] || 0.8;
-  const ripe = d.state === 'ripening';
+  const ripe = d.state === 'ripening' && !!mesh.geometry.userData.frost;
   rig.frost.visible = ripe;
   if (ripe) {
     const band = trichomeBand(d.ripe || 0);
     const frostCol = band.id === 'clear' ? 0xe8fff4 : band.id === 'cloudy' ? 0xf7fbee : band.id === 'milky' ? 0xffe08a : 0xe07020;
     rig.frostMat.color.setHex(frostCol);
-    const pulse = 1 + Math.sin(time * 3 + i) * 0.15;
-    rig.frost.position.set(0, top + 0.06, 0);
-    rig.frost.scale.setScalar(pulse);
+    rig.frost.geometry = mesh.geometry.userData.frost;
+    rig.frostMat.size = 0.012 + Math.sin(time * 3 + i) * 0.001;
   }
   rig.ring.visible = !!d.lollipop;
   rig.ring.position.set(anchor.x, anchor.y + 0.08, anchor.z);
@@ -1035,7 +1014,7 @@ function updatePlants(dt, time) {
           d.stage = 3;
           d.prog = 0;
           d.pop = 0;
-          mesh.geometry = plantGeo(3, d.strain);
+          mesh.geometry = plantGeometry(3, d.strain, d);
           burst(s, 0xd7b4ff);
         }
       } else if (d.state === 'ripening') {
@@ -1121,7 +1100,7 @@ function beginGrow(plot, stage, fromClone, strain) {
     d.prog = 0;
     d.pop = 0;
     const mesh = plotMesh(plot);
-    mesh.geometry = plantGeo(stage, d.strain);
+    mesh.geometry = plantGeometry(stage, d.strain, d);
     mesh.visible = true;
   }
   markDirty();
@@ -1820,7 +1799,7 @@ function actMother(mom) {
     mom.water = 0.9;
     mom.cool = 0;
     mom.plant.visible = true;
-    mom.plant.geometry = plantGeo(0, pick.id);
+    mom.plant.geometry = plantGeometry(0, pick.id);
     mom.plant.scale.setScalar(0.5);
     P.cool = 0.55;
     player.playAction('plant');
@@ -1861,7 +1840,7 @@ function actMother(mom) {
   tray.state = 'rooting';
   tray.t = 0;
   tray.strain = mom.strain || 'bd';
-  tray.plant.geometry = plantGeo(0, tray.strain);
+  tray.plant.geometry = plantGeometry(0, tray.strain);
   tray.plant.visible = true;
   tray.plant.scale.setScalar(0.48);
   P.cool = 0.45;
@@ -1915,7 +1894,7 @@ function actTray(tray) {
   pot.state = 'veg';
   pot.t = 0;
   pot.strain = tray.strain || 'bd';
-  pot.plant.geometry = plantGeo(2, pot.strain);
+  pot.plant.geometry = plantGeometry(2, pot.strain);
   pot.plant.visible = true;
   tray.state = 'empty';
   tray.t = 0;
@@ -1938,7 +1917,7 @@ function actBreedPot(pot) {
     if (!strainOf(pick.id).hybrid) return toast('CROSS TWO GENETICS FIRST — THE LAB GROWS HYBRIDS');
     state.seeds[pick.id] = Math.max(0, (state.seeds[pick.id] | 0) - 1);
     pot.state = 'growing'; pot.t = 0; pot.strain = pick.id;
-    pot.plant.geometry = plantGeo(2, pick.id); pot.plant.visible = true; pot.plant.scale.setScalar(0.72);
+    pot.plant.geometry = plantGeometry(2, pick.id); pot.plant.visible = true; pot.plant.scale.setScalar(0.72);
     P.cool = 0.45; player.playAction('plant');
     toast(`${strainOf(pick.id).short} SEED CROP STARTED`, 'good');
     updateHud(); markDirty(); return true;
@@ -2239,7 +2218,7 @@ function updateShed(dt) {
           toast(`${strainOf(mom.strain).short} MOTHER IS READY`, 'good');
           markDirty();
         }
-        mom.plant.geometry = plantGeo(mom.stage, mom.strain);
+        mom.plant.geometry = plantGeometry(mom.stage, mom.strain);
       }
       mom.plant.scale.setScalar((mom.state === 'mother' ? 1.2 : 0.5 + mom.stage * 0.28 + mom.prog * 0.1) * (strainOf(mom.strain).stature || 1));
     } else if (mom.state === 'mother') {
@@ -2253,7 +2232,7 @@ function updateShed(dt) {
     tray.t += dt;
     if (tray.t >= ROOT_TIME) {
       tray.state = 'ready';
-      tray.plant.geometry = plantGeo(1, tray.strain || 'bd');
+      tray.plant.geometry = plantGeometry(1, tray.strain || 'bd');
       toast(`${strainOf(tray.strain).short} CLONE ROOTED — MOVE IT TO VEG`, 'good');
       markDirty();
     }
@@ -2406,7 +2385,7 @@ function addBagSlot(grid, item) {
   }
   grid.append(el);
   const frame = iconFrame(item.geo, item.pad);
-  bagIcons.push({ canvas, ctx: canvas.getContext('2d'), geo: item.geo, frame, phase: bagIcons.length * 0.7, rock: !!item.rock });
+  bagIcons.push({ canvas, ctx: canvas.getContext('2d'), geo: item.geo, material: item.material || voxelMaterial, frame, phase: bagIcons.length * 0.7, rock: !!item.rock });
 }
 
 function paintBag(pick) {
@@ -2424,7 +2403,7 @@ function paintBag(pick) {
   }
   const clones = new Map();
   for (const c of state.clones) clones.set(c.strain, (clones.get(c.strain) || 0) + 1);
-  for (const [id, n] of clones) addBagSlot(grid, { category: 'seeds', label: `${strainOf(id).short} CLONE`, count: n, geo: plantGeo(2, id) });
+  for (const [id, n] of clones) addBagSlot(grid, { category: 'seeds', label: `${strainOf(id).short} CLONE`, count: n, geo: plantGeometry(2, id), material: plantMaterial });
   const wet = new Map();
   for (const bud of state.wet) {
     const key = `${bud.strain}:${bud.grade}`;
@@ -2458,6 +2437,7 @@ function renderBagIcons(time) {
   const view = ensureBagView();
   for (const icon of bagIcons) {
     view.mesh.geometry = icon.geo;
+    view.mesh.material = icon.material;
     view.mesh.position.copy(icon.frame.center).multiplyScalar(-1);
     view.pivot.rotation.y = icon.rock ? Math.sin(time * 0.7 + icon.phase) * 0.4 : time * 0.55 + icon.phase;
     view.camera.position.copy(icon.frame.cam);
@@ -2899,8 +2879,9 @@ function updateBadges() {
       continue;
     }
     paintBadge(entry, d, entry.where === 'wh');
-    const top = (PLANT_TOP[d.stage] || 0.7) + 0.55;
-    placeBadge(entry.el, entry.s.x, entry.s.y + top, entry.s.z);
+    const mesh = entry.where === 'wh' ? whMeshes[entry.i] : plantMeshes[entry.i];
+    const top = mesh.geometry.boundingBox.max.y * mesh.scale.y;
+    placeBadge(entry.el, entry.s.x, mesh.position.y + top + 0.28, entry.s.z);
   }
 }
 
@@ -4305,7 +4286,7 @@ function applyPlot(d, mesh, snap) {
   d.trained = !!snap.trained;
   d.lollipop = !!snap.lollipop;
   d.pop = 0;
-  mesh.geometry = plantGeo(d.state === 'empty' ? 0 : d.stage, d.strain);
+  mesh.geometry = plantGeometry(d.state === 'empty' ? 0 : d.stage, d.strain, d);
   mesh.visible = d.state !== 'empty';
 }
 
@@ -4339,21 +4320,21 @@ function syncStationPlants() {
     mom.plant.visible = alive;
     if (!alive) continue;
     const stage = mom.state === 'mother' ? 2 : mom.stage || 0;
-    mom.plant.geometry = plantGeo(stage, mom.strain || 'bd');
+    mom.plant.geometry = plantGeometry(stage, mom.strain || 'bd');
     mom.plant.scale.setScalar(mom.state === 'mother' ? 1.2 : 0.5 + stage * 0.3);
   }
   for (const tray of world.house.trays) {
     const on = tray.state === 'rooting' || tray.state === 'ready';
     tray.plant.visible = on;
     if (!on) continue;
-    tray.plant.geometry = plantGeo(tray.state === 'ready' ? 1 : 0, tray.strain || 'bd');
+    tray.plant.geometry = plantGeometry(tray.state === 'ready' ? 1 : 0, tray.strain || 'bd');
     tray.plant.scale.setScalar(0.48);
   }
   for (const pot of world.house.veg) {
     const on = pot.state === 'veg' || pot.state === 'growing' || pot.state === 'ready';
     pot.plant.visible = on;
     if (!on) continue;
-    pot.plant.geometry = plantGeo(2, pot.strain || 'bd');
+    pot.plant.geometry = plantGeometry(2, pot.strain || 'bd');
     pot.plant.scale.setScalar(pot.state === 'ready' ? 0.9 : 0.72 + 0.18 * Math.min(1, (pot.t || 0) / VEG_TIME));
   }
 }
@@ -4375,7 +4356,7 @@ function blankPlots(list, meshes) {
     d.lollipop = false;
     d.pop = 0;
     meshes[i].visible = false;
-    meshes[i].geometry = plantGeo(0, 'bd');
+    meshes[i].geometry = plantGeometry(0, 'bd');
   });
 }
 
