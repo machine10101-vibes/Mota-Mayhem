@@ -166,8 +166,8 @@ function buildLantern() {
   for (const y of [2,5,19,29]) post.box(-3,y,-3,3,y+1,3,0xcc954f);
   for (const x of [-4,3]) for (const z of [-4,3]) post.box(x,23,z,x+1,28,z+1,0x61422b);
   post.box(-3,30,-3,3,32,3,0x336054);
-  post.box(-1,32,-1,1,43,1,0x734e34);
-  post.box(-2,40,-2,2,42,2,0xc0914e);
+  post.box(-1,32,-1,1,67,1,0x734e34);
+  post.box(-2,64,-2,2,66,2,0xc0914e);
   const glow = new VoxelModel();
   glow.box(-3, 23, -3, 3, 28, 3, 0xfff3c4, 0);
   return { post, glow };
@@ -630,13 +630,15 @@ function dressYard(group, colliders, bulbs, night, spigots) {
   ];
   // Sample bulbs from the same curve as their cable. One indexed mesh
   // joins the spans without drawing cables between disconnected endpoints.
+  // Keep the lowest bulbs above the farmer’s hat at mid-span.
+  const wireHeight = 65 / S;
   const bulb = buildBulb().build(1 / 16);
   const vertices = [], indices = [];
   for (const [x0, z0, x1, z1] of spans) {
     const curve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(x0, 2.58, z0),
-      new THREE.Vector3((x0+x1)/2, 1.96, (z0+z1)/2),
-      new THREE.Vector3(x1, 2.58, z1));
+      new THREE.Vector3(x0, wireHeight, z0),
+      new THREE.Vector3((x0+x1)/2, wireHeight - 0.62, (z0+z1)/2),
+      new THREE.Vector3(x1, wireHeight, z1));
     const tube = new THREE.TubeGeometry(curve, 32, 0.021, 5);
     const offset = vertices.length / 3;
     vertices.push(...tube.attributes.position.array);

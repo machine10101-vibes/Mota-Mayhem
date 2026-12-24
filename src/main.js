@@ -1163,12 +1163,10 @@ function actPlot(plot) {
   } else if ((d.state === 'growing' || d.state === 'ripening') && d.water <= 0.7) {
     d.water = 1;
     P.cool = 0.75;
-    player.playAction('water');
+    player.playAction('water', s);
     playSfx('water');
     toast(d.state === 'ripening' ? 'FLOWER WATERED — RIPENING CONTINUES' : 'PLANT WATERED', 'good');
     markDirty();
-    for (let k = 0; k < 26; k++)
-      later(0.2 + k * 0.016, () => particles.emit({ x: P.x + Math.sin(P.facing) * 0.95 + (Math.random() - 0.5) * 0.15, y: 1.25, z: P.z + Math.cos(P.facing) * 0.95 + (Math.random() - 0.5) * 0.15, vx: Math.sin(P.facing) * 0.5, vy: -0.5, vz: Math.cos(P.facing) * 0.5, life: 0.5, size: 0.065, color: 0x7ec8f2, color2: 0x3f86c8, g: -9 }));
     return;
   } else if (d.state === 'growing') {
     if (d.holdVeg && !nextTrain(d)) return toast('FLIP THE WAREHOUSE TO 12/12');
@@ -1186,7 +1184,7 @@ function actPlot(plot) {
       d.trained = true;
       d.pop = 0.3;
       P.cool = 0.45;
-      player.playAction('plant');
+      player.playAction('reach');
       toast('TRAINED — BRANCHES TIED OUT', 'good');
       markDirty();
       return;
@@ -1205,7 +1203,7 @@ function actPlot(plot) {
       d.water = 1;
       d.stress = Math.max(0, d.stress - Math.max(1, d.age) * 0.15);
       P.cool = 0.45;
-      player.playAction('water');
+      player.playAction('water', s);
       toast('BLOOM FEED — FLOWER STRESS EASED', 'good');
       updateHud();
       markDirty();
@@ -1419,7 +1417,7 @@ function actStation(f) {
       h.mesh.visible = true;
       h.mesh.scale.setScalar(1);
       P.cool = 0.4;
-      player.playAction('harvest');
+      player.playAction('reach');
       toast(`${bud.grade} HUNG TO DRY`);
       updateHud();
       markDirty();
@@ -1824,7 +1822,7 @@ function actMother(mom) {
     if (mom.water < 0.45) {
       mom.water = 1;
       P.cool = 0.55;
-      player.playAction('water');
+      player.playAction('water', mom.plant.position);
       toast('MOTHER WATERED');
       markDirty();
       return true;
@@ -1836,7 +1834,7 @@ function actMother(mom) {
   if (mom.water < 0.4) {
     mom.water = 1;
     P.cool = 0.55;
-    player.playAction('water');
+    player.playAction('water', mom.plant.position);
     toast('MOTHER WATERED');
     markDirty();
     return true;
@@ -1869,7 +1867,7 @@ function feedMother(mom) {
   mom.cool = 0;
   if (mom.state === 'growing') mom.prog = Math.min(0.92, (mom.prog || 0) + 0.4);
   P.cool = 0.4;
-  player.playAction('water');
+  player.playAction('water', mom.plant.position);
   toast('MOTHER FED', 'good');
   updateHud();
   markDirty();
@@ -1964,7 +1962,7 @@ function actVeg(pot) {
     state.nutrients--;
     pot.t += VEG_TIME * 0.5;
     P.cool = 0.35;
-    player.playAction('water');
+    player.playAction('water', pot.plant.position);
     toast('VEG POT FED', 'good');
     updateHud();
     markDirty();
@@ -2058,7 +2056,7 @@ function actSpigot(tap) {
     }
   }
   P.cool = 0.45;
-  player.playAction('water');
+  player.playAction('tap');
   const dx = Math.sign(BEDS[bed].x - tap.x) || 1;
   for (let k = 0; k < 18; k++) {
     later(k * 0.028, () =>

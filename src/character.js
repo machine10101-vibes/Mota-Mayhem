@@ -1,3 +1,4 @@
+import { createHandTools } from './hand-tools.js';
 import * as THREE from 'three';
 import { VoxelModel, hash3, toMesh, shade } from './voxel.js';
 
@@ -91,7 +92,7 @@ let shirtB = 0x7f1f22;
 let shirtC = 0x36482b;
 let cuffA = 0x9a2428;
 let cuffD = 0x6a1a1c;
-let currentLook = { ...DEFAULT_LOOK };
+
 
 function plaid(x, y, z) {
   const h = x + z;
@@ -116,7 +117,7 @@ export function normalizeLook(look) {
 }
 
 function paintLook(look) {
-  currentLook = normalizeLook(look);
+  const currentLook = normalizeLook(look);
   const skin = lookOption('skin', currentLook.skin);
   const hair = lookOption('hair', currentLook.hair);
   const hat = lookOption('hat', currentLook.hat);
@@ -152,16 +153,24 @@ function paintLook(look) {
 const LEAF_BIG = ['...XX...', 'X..XX..X', 'XX.XX.XX', '.XXXXXX.', 'X.XXXX.X', '..XXXX..', '...XX...'];
 const LEAF_POCKET = ['..XX..', 'X.XX.X', 'XXXXXX', '.XXXX.', '..XX..'];
 
-function buildLeg(side) {
+function buildLeg(side, part) {
   const x0 = side < 0 ? -6 : 1;
   const x1 = x0 + 5;
   const m = new VoxelModel();
-  m.box(x0, 9, -2, x1, 13, 3, greenFn, 0.02);
+  if (part === 'thigh') {
+    m.box(x0, 7, -2, x1, 14, 3, greenFn, 0.02);
+    return m;
+  }
   const cx0 = side < 0 ? x0 - 1 : x0;
   const cx1 = side < 0 ? x1 : x1 + 1;
-  m.box(cx0, 6, -3, cx1, 9, 4, (x, y, z) => (y === 8 ? shade(C.cuff, 0.85) : C.cuff), 0.05);
+  if (part === 'knee') {
+    m.box(cx0, 6, -3, cx1, 9, 4, (x, y) => y === 8 ? shade(C.cuff, 0.85) : C.cuff, 0.035);
+    m.box(x0, 3, -2, x1, 6, 3, C.bootD, 0.02);
+    m.box(x0, 5, 3, x1, 6, 4, C.lace, 0.02);
+    return m;
+  }
   const boot = (x, y, z) => pick(C.boot, x, y, z, 5);
-  m.box(x0, 1, -2, x1, 6, 3, boot, 0.03);
+
   m.box(cx0, 1, -3, cx1, 5, 6, boot, 0.03);
   m.delBox(cx0, 4, 5, cx1, 5, 6);
   m.box(cx0, 1, 4, cx1, 4, 6, (x, y, z) => shade(pick(C.boot, x, y, z, 6), 1.14), 0.03);
@@ -215,6 +224,25 @@ function buildTorso() {
   m.delBox(-2, 25, -2, 2, 26, 2);
   m.delBox(-1, 25, 2, 1, 26, 3);
   m.box(-1, 24, 2, 1, 25, 3, C.skinD, 0.02);
+  // Saddle leather field pack, double straps and a rolled canvas blanket.
+  m.box(-5, 15, -8, 5, 23, -3, 0x713818, 0.04);
+  m.box(-4, 14, -8, 4, 15, -4, 0x492217, 0.02);
+  m.box(-5, 19, -9, 5, 22, -7, 0xb25b29, 0.04);
+  m.box(-4, 18, -9, 4, 19, -8, 0xda8741, 0.02);
+  m.box(-2, 15, -9, 2, 18, -8, 0x984623, 0.02);
+  m.box(-1, 17, -10, 1, 18, -9, C.gold);
+  for (const x of [-4, 3]) {
+    m.box(x, 15, -10, x+1, 22, -8, 0x512317);
+    m.box(x, 17, -11, x+1, 19, -9, 0xffbb4e);
+    m.box(x, 22, -4, x+1, 25, -3, 0x85401f);
+    m.set(x, 24, -4, C.gold);
+  }
+  for (let y = 21; y < 25; y++) for (let z = -9; z < -5; z++) {
+    const r = Math.hypot(y-22.5, z+7.5);
+    if (r > 2) continue;
+    m.box(-6, y, z, 6, y+1, z+1, x =>
+      x === -4 || x === 3 ? 0x663019 : r < 1 ? 0x795531 : y === 24 ? 0xffdc90 : 0xdca45b, 0.025);
+  }
   return m;
 }
 
@@ -234,6 +262,19 @@ function buildHead() {
   m.box(-7, 36, -6, 7, 41, 6, (x, y, z) => pick([C.hair, C.hair2], x, y, z, 10), 0.05);
   m.box(-7, 35, 2, 7, 36, 6, (x, y, z) => pick([C.hair, C.hair2], x, y, z, 12), 0.05);
   for (const x of [-7, -4, -3, 0, 3, 6]) m.box(x, 34, 3, x + 1, 35, 6, C.hair, 0.05);
+  // Stagger the curls at the nape, temples and fringe.
+  for (let x = -7; x < 7; x += 2) {
+    const low = 27 + Math.abs(x+1)%3;
+    m.box(x, low, -7, x+2, 39, -5, C.hair, 0.045);
+    m.box(x, low+1, -7, x+1, 36, -6, C.hair2, 0.03);
+  }
+  for (const x of [-8, 6]) {
+    m.box(x, 33, -4, x+2, 39, 4, C.hair, 0.04);
+    m.box(x, 31, 3, x+2, 38, 5, C.hair2, 0.04);
+  }
+  m.box(-7, 36, 6, 7, 39, 7, C.hair, 0.04);
+  m.box(-6, 35, 6, -5, 38, 7, C.hair2, 0.025);
+  m.box(0, 34, 6, 1, 37, 7, C.hair2, 0.025);
   m.box(-1, 30, 6, 1, 32, 7, C.skinD, 0.03);
   m.set(-1, 30, 6, shade(C.skinD, 0.9), 0);
   m.set(0, 30, 6, shade(C.skinD, 0.9), 0);
@@ -292,11 +333,11 @@ function buildHat(m) {
   for (let x = -12; x <= 11; x++)
     for (let z = -12; z <= 11; z++) {
       const r = Math.hypot(x + 0.5, z + 0.5);
-      const R = z >= 0 ? 10.4 : 11.4;
+      const R = z >= 0 ? 11.5 : 12;
       if (r > R) continue;
       if (r > R - 2.5) {
         m.set(x, 39, z, shade(brimTop(x, z), 0.62), 0.03);
-        m.set(x, 40, z, r > R - 0.85 ? shade(C.hatBand, 1.14) : brimTop(x, z), 0.025);
+        m.set(x, 40, z, r > R - 0.85 ? shade(C.hatBrim[1], 0.72) : brimTop(x, z), 0.025);
       } else {
         m.set(x, 40, z, shade(brimTop(x, z), 0.8), 0.03);
         m.set(x, 41, z, brimTop(x, z), 0.03);
@@ -314,7 +355,8 @@ function buildHat(m) {
         const outer = !inCrown(x + 1, y, z) || !inCrown(x - 1, y, z) || !inCrown(x, y, z + 1) || !inCrown(x, y, z - 1) || y === 48;
         let col;
         if (y <= 42) col = shade(C.hatBand, 0.92 + hash3(x, y, z, 2) * 0.2);
-        else col = pick(C.hat, x, y, z, 31);
+        else if (y === 43) col = ((x+z)&1) ? 0xa75825 : 0xce7831;
+        else col = shade(C.hat[0], 1 + (hash3(x,y,z,31)-0.5)*0.12);
         if (y >= 47 && outer) col = shade(col, 1.12);
         m.set(x, y, z, col, 0.03);
       }
@@ -329,6 +371,14 @@ function buildHat(m) {
     }
   }
   for (const x of [-8, 7]) for (const z of [-3, 2]) m.set(x, 44, z, C.gold, 0.01);
+  // A tucked daisy and two leaves break up the crown silhouette.
+  m.box(-9, 42, 3, -7, 47, 4, 0x49782f);
+  m.box(-11, 44, 3, -9, 46, 4, 0x85b633);
+  m.set(-11, 46, 3, 0xb5df51);
+  m.box(-10, 45, 4, -8, 51, 5, 0xfff4cc);
+  m.box(-12, 47, 4, -6, 49, 5, 0xfff4cc);
+  m.box(-10, 47, 3, -8, 49, 6, 0xffb21e);
+  m.set(-10, 48, 5, 0xffdc55);
   const LEAF6 = ['...XX...', 'X..XX..X', 'XX.XX.XX', '.XXXXXX.', '..XXXX..', '...XX...'];
   for (let r = 0; r < LEAF6.length; r++) {
     const y = 47 - r;
@@ -342,15 +392,21 @@ function buildHat(m) {
   }
 }
 
-function buildArm(side) {
+function buildArm(side, lower) {
   const m = new VoxelModel();
   const x0 = side < 0 ? -10 : 6;
   const x1 = x0 + 4;
   const ox0 = side < 0 ? x0 - 1 : x0;
   const ox1 = side < 0 ? x1 : x1 + 1;
-  m.box(x0, 20, -2, x1, 25, 2, plaid, 0);
-  m.box(ox0, 17, -3, ox1, 20, 3, (x, y, z) => (y === 17 ? cuffD : cuffA), 0.05);
-  m.box(x0, 13, -2, x1, 17, 2, C.skin, 0.025);
+  if (!lower) {
+    m.box(x0, 20, -2, x1, 25, 2, plaid, 0);
+    m.box(ox0, 17, -3, ox1, 20, 3, (x, y, z) => (y === 17 ? cuffD : cuffA), 0.05);
+    m.set(side < 0 ? ox0 : ox1-1, 18, 1, C.gold);
+    return m;
+  }
+  m.box(x0, 13, -2, x1, 18, 2, C.skin, 0.025);
+  m.box(ox0, 13, -2, ox1, 14, 3, C.bootD);
+  m.set(side < 0 ? ox0 : ox1-1, 13, 1, C.gold);
   m.box(ox0, 9, -2, ox1, 13, 3, C.skin, 0.025);
   m.box(ox0, 9, 2, ox1, 13, 3, (x, y) => (y % 2 === 0 ? C.skinD : C.skin), 0.02);
   m.box(ox0, 9, -2, ox1, 10, 3, C.skinD, 0.02);
@@ -359,22 +415,8 @@ function buildArm(side) {
   return m;
 }
 
-function buildCan() {
-  const m = new VoxelModel();
-  m.box(6, 8, 4, 12, 14, 10, 0x4f86b8, 0.04);
-  m.box(6, 13, 4, 12, 14, 10, 0x8fc3df, 0.03);
-  m.box(7, 13, 5, 11, 14, 9, 0x215477, 0.02);
-  m.box(6, 9, 4, 12, 10, 10, 0x95c7dd, 0.015);
-  m.box(7, 14, 16, 11, 16, 17, 0xe3b363, 0.015);
-  m.box(8, 12, 10, 10, 13, 14, 0x4f86b8, 0.03);
-  m.box(8, 13, 12, 10, 14, 16, 0x4f86b8, 0.03);
-  m.box(8, 14, 15, 10, 15, 17, 0x9ac4e8, 0.03);
-  m.box(11, 14, 5, 12, 17, 9, 0x3e6e9a, 0.03);
-  return m;
-}
-
 export function createPlayer(look) {
-  paintLook(look);
+  let outfit = paintLook(look);
   const root = new THREE.Group();
   const rig = new THREE.Group();
   root.add(rig);
@@ -403,8 +445,6 @@ export function createPlayer(look) {
   }
 
   const hipP = [0, 13, 0];
-  const legL = mk(buildLeg(-1), [-3.5, 13, 0], rig);
-  const legR = mk(buildLeg(1), [3.5, 13, 0], rig);
   const torso = mk(buildTorso(), hipP, rig);
   const head = mk(buildHead(), [0, 25, 0], torso, hipP);
   // Sub-voxel catchlights preserve the iris colour at character-menu zoom.
@@ -412,76 +452,105 @@ export function createPlayer(look) {
   for (const x of [-4, 2]) glints.box(x * 4 + 2, 31, 24, x * 4 + 4, 33, 25, 0xffffff, 0);
   const glintMesh = toMesh(glints, S / 4, [0, 0, 0], new THREE.MeshBasicMaterial({ color: 0xfffdf4 }), false);
   head.add(glintMesh);
-  const armL = mk(buildArm(-1), [-8, 24, 0], torso, hipP);
-  const armR = mk(buildArm(1), [8, 24, 0], torso, hipP);
-  const canMesh = toMesh(buildCan(), S, [8, 24, 0]);
-  canMesh.visible = false;
-  armR.add(canMesh);
+  const lids = new VoxelModel();
+  for (const x of [-5, 1]) {
+    lids.box(x, 6, 6, x+4, 9, 7, 0xffffff);
+    lids.box(x, 7, 6, x+4, 8, 7, 0x382117);
+  }
+  const eyelids = toMesh(lids, S, [0, 0, 0], new THREE.MeshLambertMaterial({ vertexColors: true, color: C.skin }), false);
+  eyelids.scale.z = 0.89;
+  eyelids.visible = false;
+  head.add(eyelids);
 
-  const state = { phase: 0, action: 0, actionKind: 'none', blend: 0, idle: 0, lookT: 0 };
+  function limbs(side) {
+    const x = side*3.5, a = side*8;
+    const thigh = mk(buildLeg(side, 'thigh'), [x, 13, 0], rig);
+    const knee = mk(buildLeg(side, 'knee'), [x, 8, 0], thigh, thigh.userData.pivot);
+    const foot = mk(buildLeg(side, 'boot'), [x, 4, 0], knee, knee.userData.pivot);
+    const arm = mk(buildArm(side, false), [a, 24, 0], torso, hipP);
+    const elbow = mk(buildArm(side, true), [a, 17, 0], arm, arm.userData.pivot);
+    foot.name = side < 0 ? 'Left boot' : 'Right boot';
+    return { side, thigh, knee, foot, arm, elbow };
+  }
+  const left = limbs(-1), right = limbs(1);
+  const tools = createHandTools(root, right.elbow, S);
+  const state = { phase: 0, action: 0, kind: 'none', blend: 0, idle: 0, target: null };
 
-  function playAction(kind) {
+  function playAction(kind, target = null) {
     state.action = 1;
-    state.actionKind = kind;
-    canMesh.visible = kind === 'water';
+    state.kind = kind;
+    state.target = target;
   }
 
   function setLook(next) {
-    paintLook(next);
-    refill(legL, buildLeg(-1));
-    refill(legR, buildLeg(1));
+    outfit = paintLook(next);
     refill(torso, buildTorso());
     refill(head, buildHead());
-    refill(armL, buildArm(-1));
-    refill(armR, buildArm(1));
-    return { ...currentLook };
-  }
-
-  function update(dt, speed01) {
-    state.idle += dt;
-    state.phase += dt * (5 + speed01 * 5);
-    state.blend += (speed01 - state.blend) * Math.min(1, dt * 12);
-    const b = state.blend;
-    const sw = Math.sin(state.phase);
-    const swing = sw * 0.75 * b;
-    legL.rotation.x = swing;
-    legR.rotation.x = -swing;
-    armL.rotation.x = -swing * 0.9;
-    armR.rotation.x = swing * 0.9;
-    armL.rotation.z = -0.1;
-    armR.rotation.z = 0.1;
-    const bob = Math.abs(Math.cos(state.phase)) * 0.045 * b;
-    const breathe = Math.sin(state.idle * 2.2) * 0.012 * (1 - b);
-    torso.position.y = 13 * S + bob + breathe;
-    torso.rotation.x = 0.08 * b;
-    torso.rotation.y = Math.sin(state.phase) * 0.09 * b;
-    head.rotation.x = -0.04 * b + Math.sin(state.idle * 1.3) * 0.015;
-    head.rotation.y = -torso.rotation.y * 0.6;
-    rig.position.y = 0;
-    rig.scale.set(1, 1, 1);
-
-    if (state.action > 0) {
-      state.action = Math.max(0, state.action - dt / 0.75);
-      const t = 1 - state.action;
-      const k = Math.sin(Math.min(1, t) * Math.PI);
-      if (state.actionKind === 'water') {
-        armR.rotation.x = -1.35 * k + armR.rotation.x * (1 - k);
-        armR.rotation.z = 0.1 * (1 - k);
-        canMesh.rotation.x = 0.5 * k;
-        torso.rotation.x += 0.12 * k;
-      } else {
-        const dip = k;
-        torso.rotation.x += 0.45 * dip;
-        torso.position.y -= 0.16 * dip;
-        legL.rotation.x = -0.5 * dip;
-        legR.rotation.x = -0.5 * dip;
-        head.rotation.x = -0.3 * dip;
-        armL.rotation.x = -1.2 * dip + armL.rotation.x * (1 - dip);
-        armR.rotation.x = -1.2 * dip + armR.rotation.x * (1 - dip);
-      }
-      if (state.action === 0) canMesh.visible = false;
+    eyelids.material.color.setHex(C.skin);
+    for (const { side, thigh, knee, foot, arm, elbow } of [left, right]) {
+      refill(thigh, buildLeg(side, 'thigh'));
+      refill(knee, buildLeg(side, 'knee'));
+      refill(foot, buildLeg(side, 'boot'));
+      refill(arm, buildArm(side, false));
+      refill(elbow, buildArm(side, true));
     }
+    return { ...outfit };
   }
 
-  return { root, rig, update, playAction, head, torso, setLook, getLook: () => ({ ...currentLook }) };
+  // Solve the two leg segments (5 and 4 voxels) from the desired ankle
+  // position. Cancel their pitch at the boot to keep its sole on the path.
+  function poseLeg({ thigh, knee, foot }, hip, z, lift) {
+    const y = hip - 4 - lift;
+    const bend = Math.acos(THREE.MathUtils.clamp((y*y + z*z - 41) / 40, -1, 1));
+    thigh.position.y = hip*S;
+    thigh.rotation.x = -Math.atan2(z, y) - Math.atan2(4*Math.sin(bend), 5 + 4*Math.cos(bend));
+    knee.rotation.x = bend;
+    foot.rotation.x = -thigh.rotation.x - bend + lift*0.045;
+  }
+
+  function update(dt, speed01 = 0) {
+    state.idle += dt;
+    state.action = Math.max(0, state.action - dt / 0.75);
+    const t = 1 - state.action;
+    const ease = THREE.MathUtils.smoothstep;
+    const effort = ease(t, 0, 0.3) * (1 - ease(t, 0.62, 1));
+    const water = state.kind === 'water', dig = state.kind === 'plant', cut = state.kind === 'harvest';
+    const deep = dig || cut;
+    const dip = effort * (dig ? 3.25 : cut ? 2.1 : 0.65);
+    state.blend += (speed01 - state.blend) * Math.min(1, dt*14);
+    const move = Math.min(1, state.blend) * (1 - effort);
+    const run = ease(state.blend, 1, 1.5);
+    state.phase += dt * (16 + run*4) * move;
+    const stride = Math.sin(state.phase) * move;
+    const step = stride*(5.2 + 1.35*run);
+    const lift = Math.cos(state.phase) * Math.abs(Math.cos(state.phase)) * move * (2.3 + 1.2*run);
+    const hip = 4 + Math.sqrt(81 - step*step) - dip - 0.12*move;
+    poseLeg(left, hip, step, Math.max(0, lift));
+    poseLeg(right, hip, -step, Math.max(0, -lift));
+
+    const rest = (1 - move)*(1 - effort);
+    const breath = Math.sin(state.idle*2.2)*rest;
+    torso.position.y = hip*S + breath*0.012;
+    torso.rotation.x = move*(0.09 + run*0.08) + effort*(dig ? 0.53 : cut ? 0.36 : 0.12);
+    torso.rotation.y = -stride*0.12 - effort*(cut ? 0.28 : 0.12);
+    torso.rotation.z = Math.cos(state.phase)*0.035*move - 0.035*effort;
+    head.rotation.x = -torso.rotation.x*0.52 + breath*0.02 + effort*0.18;
+    head.rotation.y = -torso.rotation.y*0.75 + Math.sin(state.idle*1.25)*0.13*rest;
+    head.rotation.z = -torso.rotation.z + Math.sin(state.idle*1.6)*0.026*rest;
+    const blink = state.idle % 4.65;
+    eyelids.visible = (blink > 1.75 && blink < 1.86) || (blink > 4.36 && blink < 4.46);
+    glintMesh.visible = !eyelids.visible;
+
+    const swing = stride*(0.58 + 0.22*run);
+    const flex = -0.14 - move*(0.2 + 0.42*run) - 0.04*breath;
+    left.arm.rotation.x = swing - effort*(water ? -0.25 : deep ? 0.72 : 1.05);
+    right.arm.rotation.x = -swing - effort*(water ? 0.91 : dig ? 0.96 : cut ? 0.89 : 1.28);
+    left.arm.rotation.z = -0.09 - effort*(water ? 0.32 : 0.02);
+    right.arm.rotation.z = 0.09 + effort*(water ? 0.17 : 0.02);
+    left.elbow.rotation.x = flex - effort*(deep ? 0.27 : 0.16);
+    right.elbow.rotation.x = flex - effort*(water ? 0.49 : dig ? 0.14 : 0.31);
+    tools(state.kind, t, effort, torso.rotation.x + right.arm.rotation.x + right.elbow.rotation.x, state.target);
+  }
+
+  return { root, rig, update, playAction, head, torso, setLook, getLook: () => ({ ...outfit }) };
 }
