@@ -64,7 +64,11 @@
               <rect x="9" y="9" width="1" height="2" fill="#93c85a"/>
             </svg>
           </button>
-          <button type="button" id="btn-league" class="icon-btn league-btn" aria-label="Grower league" aria-expanded="false" aria-controls="league-panel">🏆</button>
+          <button type="button" id="btn-league" class="icon-btn league-btn" aria-label="Grower league" aria-expanded="false" aria-controls="league-panel"><svg class="pix" viewBox="0 0 16 16" aria-hidden="true">
+            <path fill="#d88e3f" d="M1 2h14v4h-1v2h-3v-2h2V4H3v2h2v2H2V6H1zM7 9h2v4h3v2H4v-2h3z"/>
+            <path fill="#ffce53" d="M4 1h8v7h-2v2H6V8H4zM5 12h6v2H5z"/>
+            <path fill="#fff4b9" d="M5 2h2v5H5zM7 2h4v1H7z"/>
+          </svg></button>
           <button type="button" id="btn-settings" class="icon-btn" aria-label="Settings" aria-pressed="false">
             <svg class="pix" viewBox="0 0 16 16" aria-hidden="true">
               <rect x="7" y="1" width="2" height="2" fill="#ffe66a"/>
@@ -102,6 +106,7 @@
           <i id="tasks-caret" aria-hidden="true"></i>
         </button>
         <div id="tasks-menu" class="hidden">
+          <div class="task-title">FIELD TASKS <small>Choose a pin to track</small></div>
           <ul id="tasks-list"></ul>
         </div>
       </div>
@@ -118,6 +123,10 @@
       </section>
       <div id="clock"><b id="clock-phase">DAY</b><span id="clock-day">D1</span></div>
       </div>
+      <button type="button" id="route" class="hidden" aria-label="Stop tracking task">
+        <svg id="route-arrow" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M10 1L18 18L10 14L2 18Z"/></svg>
+        <span id="route-label"></span><b id="route-distance"></b><i aria-hidden="true">×</i>
+      </button>
       <section id="league-panel" class="league-panel hidden" aria-label="Weekly grower league standings">
         <div class="league-head"><b>GROWER LEAGUE</b><span id="league-week">WEEK 1</span></div>
         <div class="league-meta"><span id="league-day">DAY 1/7</span><span>YOUR SCORE <b id="league-score">0</b></span></div>
@@ -130,7 +139,7 @@
         <p class="league-foot">Grade A–AAAA harvests earn 12–42 points. Reach 120 points for +60 MOTA; podium prizes stack on top at the next week.</p>
       </section>
       <div id="inv" class="panel bag hidden">
-        <div class="bag-flap"><span class="pack-title">BAG</span><span class="bag-hint">FILTER YOUR GEAR</span></div>
+        <div class="bag-flap"><span class="pack-title">FIELD BAG</span><span class="bag-hint" id="bag-hint"></span><button type="button" id="bag-close" aria-label="Close inventory">×</button></div>
         <div id="bag-filters" class="bag-filters" role="group" aria-label="Filter inventory">
           <button type="button" class="bag-filter on" data-bag-filter="all" aria-pressed="true">ALL</button>
           <button type="button" class="bag-filter" data-bag-filter="seeds" aria-pressed="false">SEEDS</button>
@@ -142,6 +151,7 @@
     </div>
 
     <div id="tip"><div id="tip-name"></div><div class="meter"><span>H2O</span><div class="bar"><div id="tip-water"></div></div></div><div class="meter"><span>GROW</span><div class="bar grow"><div id="tip-grow"></div></div></div><div id="tip-marks"><span class="pair"><b>T</b><i class="mark top"></i></span><span class="pair"><b>R</b><i class="mark train"></i></span><span class="pair"><b>L</b><i class="mark lolli"></i></span></div><div id="tip-grade"></div></div>
+    <div id="waypoint" hidden aria-hidden="true"><svg viewBox="0 0 36 44"><path d="M18 42L4 24Q1 20 1 16A17 15 0 0 1 35 16Q35 21 32 24Z" fill="#ffcf62" stroke="#122c2b" stroke-width="2"/><circle cx="18" cy="17" r="10" fill="#193633"/><path d="M18 10L24 17L18 24L12 17Z" fill="#fff2aa"/></svg></div>
     <div id="badges"></div>
     <div id="prompt" role="button" tabindex="0"><kbd id="prompt-key"></kbd><span id="prompt-label"></span></div>
     <div id="toasts" role="status" aria-live="polite" aria-relevant="additions text" aria-atomic="false"></div>
@@ -213,8 +223,8 @@
         <div id="stick-knob"></div>
       </div>
       <div id="btns">
-        <button type="button" id="btn-cam-l" class="tbtn tiny" aria-label="Camera left">Q</button>
-        <button type="button" id="btn-cam-r" class="tbtn tiny" aria-label="Camera right">E</button>
+        <button type="button" id="btn-cam-l" class="tbtn tiny" aria-label="Camera left">↶</button>
+        <button type="button" id="btn-cam-r" class="tbtn tiny" aria-label="Camera right">↷</button>
         <button type="button" id="btn-run" class="tbtn" aria-label="Run">RUN</button>
         <button type="button" id="btn-act" class="tbtn act" aria-label="Act">ACT</button>
         <button type="button" id="btn-help" class="tbtn tiny" aria-label="Help">?</button>

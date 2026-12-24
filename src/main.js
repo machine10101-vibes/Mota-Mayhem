@@ -4,8 +4,10 @@ import { renderScale } from './display.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import '@fontsource/press-start-2p';
 import './style.css';
+import './field.css';
+import { chooseTarget, nextWaypoint, bearing, needsWater } from './waypoints.js';
 import { createPlayer, LOOK_KEYS, LOOK_OPTIONS, normalizeLook } from './character.js';
-import { BEDS, buildWorld, SLOT_OFFSETS } from './world.js';
+import { BED_NAMES, BEDS, buildWorld, SLOT_OFFSETS } from './world.js';
 import { buildCannabisSeed, PVS } from './plants.js';
 import { harvestGeometry, plantGeometry, plantMaterial, plantMesh } from './living-plant.js';
 import { VoxelModel, toMesh, voxelMaterial } from './voxel.js';
@@ -250,15 +252,20 @@ function seedChoice() {
 
 function buildMarker() {
   const m = new VoxelModel();
-  const r = 38;
-  const L = 6;
+  const r = 22;
+  const L = 8;
   for (const sx of [-1, 1])
     for (const sz of [-1, 1]) {
       const x0 = sx < 0 ? -r : r - 1;
       const z0 = sz < 0 ? -r : r - 1;
       for (let i = 0; i < L; i++) {
-        m.set(sx < 0 ? -r + i : r - 1 - i, 0, z0, 0xffe66a, 0);
-        m.set(x0, 0, sz < 0 ? -r + i : r - 1 - i, 0xffe66a, 0);
+        const col = i < 2 ? 0xfffcda : 0xffca56;
+        m.set(x0-sx*i, 0, z0, col, 0);
+        m.set(x0, 0, z0-sz*i, col, 0);
+        m.set(x0-sx*i, 0, z0-sz, col, 0);
+        m.set(x0-sx, 0, z0-sz*i, col, 0);
+        m.set(x0-sx*i, 0, z0+sz, 0x653d19, 0);
+        m.set(x0+sx, 0, z0-sz*i, 0x653d19, 0);
       }
     }
   const mesh = toMesh(m, PVS, [0, 0, 0], new THREE.MeshBasicMaterial({ vertexColors: true }), false);
@@ -1160,9 +1167,10 @@ function actPlot(plot) {
       for (let k = 0; k < 12; k++) particles.emit({ x: s.x, y: s.y + 0.15, z: s.z, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 2, life: 0.55, size: 0.08, color: 0x6e5034, g: -9 });
     });
     updateHud();
-  } else if ((d.state === 'growing' || d.state === 'ripening') && d.water <= 0.7) {
+  } else if (needsWater(d)) {
     d.water = 1;
     P.cool = 0.75;
+    splashSoil(s, 0.32);
     player.playAction('water', s);
     playSfx('water');
     toast(d.state === 'ripening' ? 'FLOWER WATERED — RIPENING CONTINUES' : 'PLANT WATERED', 'good');
@@ -2039,7 +2047,21 @@ function actStand() {
   return true;
 }
 
-const BED_NAMES = ['W HOUSE', 'W MID', 'W GATE', 'E HOUSE', 'E MID', 'E GATE'];
+// Stagger the bursts so each plant reached by a tap is visible from above.
+function splashSoil(slot, delay) {
+  later(delay, () => {
+    for (let i = 0; i < 16; i++) {
+      const angle = i * Math.PI / 8;
+      const speed = i % 2 ? 0.72 : 1.15;
+      particles.emit({
+        x: slot.x + Math.cos(angle) * 0.32, y: slot.y + 0.12, z: slot.z + Math.sin(angle) * 0.32,
+        vx: speed * Math.cos(angle), vy: 2.2 + (i % 3) * 0.5, vz: speed * Math.sin(angle),
+        life: 0.56, size: i % 2 ? 0.09 : 0.13, color: i % 2 ? 0x4ecaff : 0xdbffff,
+        color2: 0x308bcc, g: -10,
+      });
+    }
+  });
+}
 
 function actSpigot(tap) {
   const bed = tap.bed;
@@ -2049,14 +2071,17 @@ function actSpigot(tap) {
   for (let k = 0; k < 4; k++) {
     const d = slotsData[bed * 4 + k];
     if (d.state !== 'growing' && d.state !== 'ready' && d.state !== 'ripening') continue;
-    if (d.state === 'growing') growing++;
-    if (d.state === 'growing' && d.water <= 0.7) {
+    if (d.state === 'growing' || d.state === 'ripening') growing++;
+    if (needsWater(d)) {
       d.water = 1;
+      splashSoil(world.slots[bed * 4 + k], 0.18 + n * 0.1);
       n++;
     }
   }
   P.cool = 0.45;
+  if (!n) return toast(growing ? 'BED IS WATERED' : 'NOTHING TO WATER');
   player.playAction('tap');
+  playSfx('water');
   const dx = Math.sign(BEDS[bed].x - tap.x) || 1;
   for (let k = 0; k < 18; k++) {
     later(k * 0.028, () =>
@@ -2075,7 +2100,6 @@ function actSpigot(tap) {
       }),
     );
   }
-  if (!n) return toast(growing ? 'BED IS WATERED' : 'NOTHING TO WATER');
   toast(n > 1 ? `WATERED ${n}` : 'PLANT WATERED', 'good');
   markDirty();
   updateHud();
@@ -2383,12 +2407,17 @@ function addBagSlot(grid, item) {
   if (bagFilter !== 'all' && item.category !== bagFilter) return;
   const el = document.createElement(item.select ? 'button' : 'div');
   if (item.select) el.type = 'button';
+  if (item.select) {
+    el.setAttribute('aria-pressed',String(item.on));
+    el.title = strainOf(item.id).name;
+    el.style.setProperty('--seed',budHex(strainOf(item.id).bud[0]));
+  }
   el.className = 'bag-slot' + (item.on ? ' on' : '');
   const canvas = document.createElement('canvas');
   canvas.width = ICON_SIZE;
   canvas.height = ICON_SIZE;
   const name = document.createElement('span');
-  name.textContent = item.label;
+  name.textContent = item.select ? strainOf(item.id).name : item.label;
   const count = document.createElement('b');
   count.textContent = String(item.count);
   el.append(canvas, name, count);
@@ -2441,10 +2470,12 @@ function paintBag(pick) {
   }
   if (state.nutrients > 0) addBagSlot(grid, { category: 'supplies', label: 'FEED', count: state.nutrients | 0, geo: feedGeo });
   if (state.cubes > 0) addBagSlot(grid, { category: 'supplies', label: 'CUBE', count: state.cubes | 0, geo: cubeGeo });
-  if (!grid.childElementCount) {
+  const stacks = grid.childElementCount;
+  $('bag-hint').textContent = stacks + (stacks === 1 ? ' ITEM TYPE' : ' ITEM TYPES');
+  if (!stacks) {
     const empty = document.createElement('p');
     empty.className = 'bag-empty';
-    empty.textContent = 'BAG IS EMPTY';
+    empty.textContent = bagFilter === 'all' ? 'Your bag is empty' : 'Nothing in this category yet';
     grid.append(empty);
   }
 }
@@ -2475,9 +2506,10 @@ const taskRows = new Map();
 let taskSig = '';
 let tasksOpen = false;
 
-function addTask(rank, verb, place, n = 1) {
+function addTask(rank, verb, place, n = 1, point, zone = 'YARD', height) {
   let row = taskRows.get(verb);
-  if (!row) taskRows.set(verb, (row = { rank, verb, places: new Map() }));
+  if (!row) taskRows.set(verb, (row = { rank, verb, places: new Map(), targets: [] }));
+  if (point) row.targets.push({point, zone, height, rank, label: zone === 'YARD' ? BED_NAMES[point.bed] || place : zone});
   row.rank = Math.min(row.rank, rank);
   row.places.set(place, (row.places.get(place) || 0) + n);
 }
@@ -2492,42 +2524,43 @@ function collectTasks() {
   taskRows.clear();
   const house = world.house;
   const shed = world.shed;
-  const eachPlot = (list, place, beds) => {
-    for (const d of list) {
+  const eachPlot = (list, place, beds, slots) => {
+    for (const [i, d] of list.entries()) {
       if (!d || d.locked || d.state === 'empty') continue;
+      const plotTask = (rank, verb) => addTask(rank,verb,place,1,slots[i],place);
+      if (needsWater(d)) {
+        if (!beds) plotTask(d.water <= 0 ? 0 : 2, 'WATER');
+        continue;
+      }
       if (d.state === 'ready' || d.state === 'ripening') {
         const band = d.state === 'ripening' ? trichomeBand(d.ripe || 0) : null;
-        if (!band || band.pick) addTask(1, 'HARVEST', place);
-        else addTask(4, band.id === 'amber' ? 'HARVEST LATE' : 'HARVEST EARLY', place);
+        if (!band || band.pick) plotTask(1, 'HARVEST');
+        else plotTask(4, band.id === 'amber' ? 'HARVEST LATE' : 'HARVEST EARLY');
         continue;
       }
       if (d.state !== 'growing') continue;
-      if (d.water <= 0.7) {
-        if (!beds) addTask(d.water <= 0 ? 0 : 2, 'WATER', place);
-        continue;
-      }
       const step = nextTrain(d);
-      if (step === 'top') addTask(3, 'TOP', place);
-      else if (step === 'train') addTask(3, 'TRAIN', place);
-      else if (step === 'lolli') addTask(3, 'LOLLIPOP', place);
-      else if (d.holdVeg || (place === 'WAREHOUSE' && d.stage >= 3 && world.warehouse.lights !== 'flower')) addTask(3, 'FLIP 12/12', 'WAREHOUSE');
-      else if (d.stage >= 3 && state.nutrients > 0) addTask(6, 'BLOOM FEED', place);
+      if (step === 'top') plotTask(3, 'TOP');
+      else if (step === 'train') plotTask(3, 'TRAIN');
+      else if (step === 'lolli') plotTask(3, 'LOLLIPOP');
+      else if (d.holdVeg || (place === 'WAREHOUSE' && d.stage >= 3 && world.warehouse.lights !== 'flower')) addTask(3, 'FLIP 12/12', 'WAREHOUSE',1,world.warehouse.lightSwitch,'WAREHOUSE',1.2);
+      else if (d.stage >= 3 && state.nutrients > 0) plotTask(6, 'BLOOM FEED');
     }
   };
   const yardCount = slotsData.length - world.greenhouse.slots.length;
-  eachPlot(slotsData.slice(0, yardCount), 'YARD', true);
-  if (world.greenhouse.owned) eachPlot(slotsData.slice(yardCount), 'GLASSHOUSE', false);
-  if (world.warehouse.owned) eachPlot(whData, 'WAREHOUSE', false);
+  eachPlot(slotsData.slice(0, yardCount), 'YARD', true, world.slots);
+  if (world.greenhouse.owned) eachPlot(slotsData.slice(yardCount), 'GLASSHOUSE', false, world.greenhouse.slots);
+  if (world.warehouse.owned) eachPlot(whData, 'WAREHOUSE', false, world.warehouse.slots);
   BEDS.forEach((_, bed) => {
     let n = 0;
     let dry = false;
     for (let k = 0; k < 4; k++) {
       const d = slotsData[bed * 4 + k];
-      if (!d || d.locked || d.state !== 'growing' || d.water > 0.7) continue;
+      if (!d || !needsWater(d)) continue;
       n++;
       if (d.water <= 0) dry = true;
     }
-    if (n) addTask(dry ? 0 : 2, 'WATER BED', BED_NAMES[bed], n);
+    if (n) addTask(dry ? 0 : 2, 'WATER BED', BED_NAMES[bed], n, world.scenery.spigots[bed], 'YARD', 1.15);
   });
 
   for (const mom of house.mothers) {
@@ -2535,44 +2568,45 @@ function collectTasks() {
     const thirsty = mom.state === 'growing' ? mom.water < 0.45 : mom.water < 0.4;
     const name = strainOf(mom.strain).short;
     if (thirsty) {
-      addTask(mom.water <= 0 ? 0 : 2, 'WATER', 'MOTHER');
+      addTask(mom.water <= 0 ? 0 : 2, 'WATER', 'MOTHER',1,mom,'HOUSE',1.7);
       continue;
     }
     if (state.nutrients > 0 && (mom.state === 'growing' || mom.cool > 0)) {
-      addTask(6, 'FEED', 'MOTHER');
+      addTask(6, 'FEED', 'MOTHER',1,mom,'HOUSE',1.7);
       continue;
     }
     if (mom.state === 'mother' && mom.cool <= 0) {
-      if (house.trays.some((t) => t.state === 'empty' && trayOpen(t))) addTask(5, 'TAKE CUTTING', name);
+      if (house.trays.some((t) => t.state === 'empty' && trayOpen(t))) addTask(5, 'TAKE CUTTING', name,1,mom,'HOUSE',1.7);
       else if (!house.tube2 && state.mota >= UNLOCK.tube) addTask(7, 'UNLOCK TUBES', `${UNLOCK.tube} MOTA`);
     }
   }
 
-  let rooted = 0;
+  const rooted = [];
   for (const tray of house.trays) {
     if (!trayOpen(tray)) continue;
     const name = strainOf(tray.strain).short;
-    if (tray.state === 'ready') rooted++;
-    else if (tray.state === 'rooting' && state.cubes > 0) addTask(5, 'ROOT CUBE', name);
-    else if (tray.state === 'rooting' && state.nutrients > 0) addTask(6, 'FEED', 'TUBE');
+    if (tray.state === 'ready') rooted.push(tray);
+    else if (tray.state === 'rooting' && state.cubes > 0) addTask(5, 'ROOT CUBE', name,1,tray,'HOUSE',1.8);
+    else if (tray.state === 'rooting' && state.nutrients > 0) addTask(6, 'FEED', 'TUBE',1,tray,'HOUSE',1.8);
   }
-  if (rooted) {
+  if (rooted.length) {
     const openPot = house.veg.some((v) => v.room !== 'center' && vegOpen(v) && v.state === 'empty');
-    if (openPot) addTask(4, 'MOVE TO VEG', 'HOUSE', rooted);
+    if (openPot) for (const tray of rooted) addTask(4, 'MOVE TO VEG', 'HOUSE',1,tray,'HOUSE',1.8);
     else if (!house.vegWest && state.mota >= UNLOCK.vegWest) addTask(4, 'UNLOCK VEG', 'WEST');
-    else addTask(4, 'MOVE TO VEG', 'POTS FULL', rooted);
+    else addTask(4, 'MOVE TO VEG', 'POTS FULL', rooted.length);
   }
 
   for (const pot of house.veg) {
     if (!vegOpen(pot)) continue;
+    const potTask = (rank, verb, place) => addTask(rank,verb,place,1,pot,pot.up?'LOFT':'HOUSE',pot.y+0.8);
     if (pot.room === 'center') {
-      if (pot.state === 'ready') addTask(1, 'COLLECT SEEDS', strainOf(pot.strain).short);
-      else if (pot.state === 'growing' && state.nutrients > 0) addTask(6, 'FEED SEED CROP', strainOf(pot.strain).short);
-      else if (pot.state === 'empty' && STRAIN_IDS.some((id) => STRAINS[id]?.hybrid && (state.seeds[id] | 0) > 0)) addTask(4, 'PLANT HYBRID', 'BREEDING LAB');
+      if (pot.state === 'ready') potTask(1, 'COLLECT SEEDS', strainOf(pot.strain).short);
+      else if (pot.state === 'growing' && state.nutrients > 0) potTask(6, 'FEED SEED CROP', strainOf(pot.strain).short);
+      else if (pot.state === 'empty' && STRAIN_IDS.some((id) => STRAINS[id]?.hybrid && (state.seeds[id] | 0) > 0)) potTask(4, 'PLANT HYBRID', 'BREEDING LAB');
       continue;
     }
-    if (pot.state === 'ready' && state.clones.length < 8) addTask(4, 'TAKE CLONE', strainOf(pot.strain).short);
-    else if (pot.state === 'veg' && state.nutrients > 0) addTask(6, 'FEED', 'VEG');
+    if (pot.state === 'ready' && state.clones.length < 8) potTask(4, 'TAKE CLONE', strainOf(pot.strain).short);
+    else if (pot.state === 'veg' && state.nutrients > 0) potTask(6, 'FEED', 'VEG');
   }
   if (house.vegCenter && state.genetics.length >= 2) addTask(5, 'CROSS GENETICS', 'BREEDING LAB');
 
@@ -2622,6 +2656,51 @@ function collectTasks() {
   if (!house.vegCenter && state.mota >= UNLOCK.vegCenter) addTask(7, 'UNLOCK BREEDING LAB', `${UNLOCK.vegCenter} MOTA`);
   if (!world.warehouse.owned && state.mota >= WAREHOUSE_PRICE) addTask(7, 'BUY WAREHOUSE', `${WAREHOUSE_PRICE} MOTA`);
 
+  // Grouped tasks retain every eligible location so the pin can advance.
+  for (const row of taskRows.values()) {
+    const point = (p, zone, label, height) => {
+      if (p) row.targets.push({point:p, zone, label, height, rank:row.rank});
+    };
+    switch (row.verb) {
+      case 'PLANT':
+        for (const [i, d] of slotsData.entries()) {
+          if (d.locked || d.state !== 'empty') continue;
+          const s = world.slots[i];
+          if (s.where === 'gh') {
+            if (world.greenhouse.owned) point(s,'GLASSHOUSE','Glasshouse');
+          } else point(s,'YARD',BED_NAMES[s.bed]);
+        }
+        if (world.warehouse.owned) whData.forEach((d,i) => {
+          if (!d.locked && d.state === 'empty') point(world.warehouse.slots[i],'WAREHOUSE','Warehouse');
+        });
+        break;
+      case 'JAR': case 'FREE A HOOK': case 'TRIM': case 'HANG': {
+        const empty = row.verb === 'TRIM' || row.verb === 'HANG';
+        if (empty && !!state.wet[0]?.trimmed !== (row.verb === 'HANG')) break;
+        if (!empty && !shed.cureJars.some(j => !j.item)) break;
+        for (const h of shed.hooks) if (empty ? !h.item : h.item?.dry >= 1) point(h,'SHED','Drying rack',1.9);
+        break;
+      }
+      case 'BURP':
+        for (const j of shed.cureJars) if (j.item?.needsBurp && !j.item.burped && !j.item.missed) point(j,'SHED','Jar shelf',1.7);
+        break;
+      case 'FILL BUYER ORDER':
+        if (row.rank !== 1) break;
+        // Stock is ready for the same stand as regular sales.
+      case 'SELL': case 'BUY SEEDS': point(world.stand,'YARD','Farm stand',1.8); break;
+      case 'UNLOCK BOX':
+        world.scenery.spigots.forEach(tap => {
+          if (slotsData[tap.bed*4]?.locked) point(tap,'YARD',BED_NAMES[tap.bed],1.15);
+        });
+        break;
+      case 'UNLOCK MOTHER': point(house.mothers.find(m => m.locked),'HOUSE','Mother room',1.6); break;
+      case 'UNLOCK TUBES': point(house.trays.find(t => t.locked),'HOUSE','Clone room',1.8); break;
+      case 'UNLOCK VEG': point(house.veg.find(v => v.room === 'west'),'LOFT','West loft',4.3); break;
+      case 'CROSS GENETICS': case 'UNLOCK BREEDING LAB': point(house.breeder,'LOFT','Genetics lab',5.2); break;
+      case 'UNLOCK GLASSHOUSE': point(world.greenhouse.door,'YARD','Glasshouse'); break;
+      case 'BUY WAREHOUSE': point(world.lot,'YARD','Sale sign',1.4); break;
+    }
+  }
   return [...taskRows.values()].sort((a, b) => a.rank - b.rank || a.verb.localeCompare(b.verb));
 }
 
@@ -2638,10 +2717,68 @@ function setTasksOpen(open) {
   $('tasks-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
+let trackedVerb = '';
+let trackedPoint = null;
+const pinPosition = new THREE.Vector3();
+const pinRing = new THREE.Mesh(new THREE.RingGeometry(0.67,0.74,40),
+  new THREE.MeshBasicMaterial({color:0xffdf77, side:THREE.DoubleSide, depthWrite:false}));
+pinRing.rotation.x = -Math.PI/2;
+pinRing.visible = false;
+scene.add(pinRing);
+
+function trackTask(verb) {
+  trackedVerb = verb;
+  trackedPoint = null;
+  taskSig = '';
+  setTasksOpen(false);
+  if (!verb) {
+    $('route').classList.add('hidden');
+    $('waypoint').hidden = true;
+    pinRing.visible = false;
+  }
+}
+
+function guidePlayer() {
+  if (!trackedVerb) return;
+  const row = taskRows.get(trackedVerb);
+  const next = row && chooseTarget(row.targets.filter(t => t.rank === row.rank), P, trackedPoint);
+  if (!next) {
+    trackTask('');
+    return;
+  }
+  trackedPoint = next.point;
+  const goal = nextWaypoint(next,P,world);
+  const dx = goal.x-P.x, dz = goal.z-P.z, dist = Math.hypot(dx,dz);
+  const route = $('route'), pin = $('waypoint');
+  route.classList.remove('hidden');
+  const label = trackedVerb + ' · ' + goal.label;
+  if ($('route-label').textContent !== label) $('route-label').textContent = label;
+  const meters = dist < 1.1 ? 'NEAR' : Math.ceil(dist)+' m';
+  if ($('route-distance').textContent !== meters) $('route-distance').textContent = meters;
+  $('route-arrow').style.transform = 'rotate('+bearing(dx,dz,cam.yaw)+'rad)';
+  const visible = state.mode === 'play' && dist > 1.1;
+  pinRing.visible = visible;
+  pinRing.position.set(goal.x,world.groundHeight(goal.x,goal.z,goal.y)+0.09,goal.z);
+  if (next.point.patch) pinRing.position.y = Math.max(pinRing.position.y,goal.y+0.06);
+  pinRing.scale.setScalar(1+Math.sin(cam.t*4)*0.07);
+  pinPosition.set(goal.x,goal.y+0.48,goal.z).project(camera);
+  pin.hidden = !visible || pinPosition.z > 1 || Math.abs(pinPosition.x) > 0.96 || Math.abs(pinPosition.y) > 0.9;
+  if (!pin.hidden) {
+    pin.style.left = (50+50*pinPosition.x)+'%';
+    pin.style.top = (50-50*pinPosition.y)+'%';
+  }
+}
+
 function updateTasks() {
+  if (trackedVerb && state.mode !== 'play') {
+    pinRing.visible = false;
+    $('waypoint').hidden = true;
+    $('route').classList.add('hidden');
+  }
   if (!world || (state.mode !== 'play' && state.mode !== 'shop' && state.mode !== 'dress')) return;
   const rows = collectTasks();
-  const sig = rows.map((row) => `${row.rank}|${row.verb}|${taskPlace(row.places)}`).join('\n');
+  if (state.mode === 'play') guidePlayer();
+  const sig = rows.map((row) => `${row.targets.length}|${row.rank}|${row.verb}|${taskPlace(row.places)}`).join('\n');
   if (sig === taskSig) return;
   taskSig = sig;
   const list = $('tasks-list');
@@ -2664,7 +2801,19 @@ function updateTasks() {
     verb.textContent = `${row === rows[0] ? 'NEXT: ' : ''}${row.verb}`;
     const detail = document.createElement('span');
     detail.textContent = taskPlace(row.places);
-    li.append(verb, detail);
+    if (row.targets.length) {
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.dataset.verb = row.verb;
+      action.setAttribute('aria-pressed', String(trackedVerb === row.verb));
+      action.setAttribute('aria-label', (trackedVerb === row.verb ? 'Stop tracking ' : 'Track ')+row.verb+' '+detail.textContent);
+      action.append(verb,detail);
+      action.addEventListener('click', () => {
+        trackTask(trackedVerb === row.verb ? '' : row.verb);
+        action.blur();
+      });
+      li.append(action);
+    } else li.append(verb,detail);
     list.appendChild(li);
   }
 }
@@ -2826,6 +2975,8 @@ function paintMarks(root, d) {
 function paintBadge(entry, d, indoor) {
   const { el } = entry;
   const word = statusWord(d, indoor);
+  el.classList.toggle('thirsty', needsWater(d));
+  el.classList.toggle('ripe', d.state === 'ready' || d.state === 'ripening');
   el.querySelector('.h2o i').style.width = Math.round(Math.max(0, d.water) * 100) + '%';
   el.querySelector('.h2o').classList.toggle('dry', d.water <= 0);
   el.querySelector('.h2o').classList.toggle('thirst', d.water > 0 && d.water <= 0.7);
@@ -2839,7 +2990,7 @@ function paintBadge(entry, d, indoor) {
   grade.className = 'grade ' + (showGrade ? gradeOf(d) : '');
   paintMarks(el, d);
   const tag = el.querySelector('.tag');
-  tag.textContent = word.label;
+  tag.textContent = needsWater(d) ? 'WATER' : word.label;
   tag.className = 'tag ' + word.kind;
   const extra = el.querySelector('.extra');
   extra.textContent = word.extra && word.extra !== word.label ? word.extra : '';
@@ -2875,7 +3026,7 @@ function placeBadge(el, x, y, z) {
   const h = viewSize().h;
   const sx = (v3.x * 0.5 + 0.5) * w;
   const sy = (-v3.y * 0.5 + 0.5) * h;
-  if (sx < -80 || sy < -40 || sx > w + 80 || sy > h + 40) {
+  if (sx < 35 || sy < 48 || sx > w - 35 || sy > h - 8) {
     el.style.display = 'none';
     return;
   }
@@ -2887,7 +3038,7 @@ function updateBadges() {
   const playing = state.mode === 'play';
   const inWh = world.warehouse.contains(P.x, P.z);
   const inGh = world.greenhouse.owned && world.greenhouse.contains(P.x, P.z);
-  const indoors = inWh || inGh || world.house.contains(P.x, P.z);
+  const indoors = inWh || inGh || world.house.contains(P.x, P.z) || world.shed.contains(P.x, P.z);
   for (const entry of badges) {
     const d = entry.data[entry.i];
     const show = playing && d && d.state !== 'empty' && badgeFocus !== entry.where + ':' + entry.i && (entry.where === 'wh' ? inWh : entry.where === 'gh' ? inGh : !indoors);
@@ -2895,6 +3046,12 @@ function updateBadges() {
       entry.el.style.display = 'none';
       continue;
     }
+    const far = Math.hypot(P.x-entry.s.x,P.z-entry.s.z) > 5.5;
+    if (far && !needsWater(d) && d.state !== 'ripening' && d.state !== 'ready' && !nextTrain(d)) {
+      entry.el.style.display = 'none';
+      continue;
+    }
+    entry.el.classList.toggle('compact',far || cam.dist>26);
     paintBadge(entry, d, entry.where === 'wh');
     const mesh = entry.where === 'wh' ? whMeshes[entry.i] : plantMeshes[entry.i];
     const top = mesh.geometry.boundingBox.max.y * mesh.scale.y;
@@ -2991,8 +3148,8 @@ function updateTarget() {
   } else {
     v3.set(s.x, s.y + 0.4 + d.stage * 0.35 + 0.8, s.z).project(camera);
     tip.style.display = 'block';
-    tip.style.left = ((v3.x * 0.5 + 0.5) * 100).toFixed(2) + '%';
-    tip.style.top = ((-v3.y * 0.5 + 0.5) * 100).toFixed(2) + '%';
+    tip.style.left = 'clamp(100px,' + ((v3.x * 0.5 + 0.5) * 100).toFixed(2) + '%,100% - 100px)';
+    tip.style.top = 'clamp(var(--tip-min),' + ((-v3.y * 0.5 + 0.5) * 100).toFixed(2) + '%,88%)';
     const band = d.state === 'ripening' ? trichomeBand(d.ripe || 0) : null;
     const spec = strainOf(d.strain);
     const word = statusWord(d, plot.where === 'wh');
@@ -3011,21 +3168,22 @@ function updateTarget() {
 
 function showStation(st) {
   marker.visible = true;
-  marker.position.set(st.x, (st.y || 0.08) + Math.sin(cam.t * 5) * 0.02, st.z);
+  marker.position.set(st.x, Math.max(st.y || 0.08, world.groundHeight(st.x,st.z,P.y)+0.06) + Math.sin(cam.t * 5) * 0.02, st.z);
   const scale = 1 + Math.sin(cam.t * 5) * 0.03;
   marker.scale.set(scale, 1, scale);
   const actLbl = touchUI ? 'TAP' : 'SPACE';
   const ui = stationUi(st, actLbl);
   setActLabel(ui.btn);
   setPrompt(ui.text);
+  $('tip-marks').style.display = 'none';
   if (!ui.tip) {
     tip.style.display = 'none';
     return;
   }
   v3.set(st.x, (st.y || 0.08) + 1.5, st.z).project(camera);
   tip.style.display = 'block';
-  tip.style.left = ((v3.x * 0.5 + 0.5) * 100).toFixed(2) + '%';
-  tip.style.top = ((-v3.y * 0.5 + 0.5) * 100).toFixed(2) + '%';
+  tip.style.left = 'clamp(100px,' + ((v3.x * 0.5 + 0.5) * 100).toFixed(2) + '%,100% - 100px)';
+  tip.style.top = 'clamp(var(--tip-min),' + ((-v3.y * 0.5 + 0.5) * 100).toFixed(2) + '%,88%)';
   $('tip-name').textContent = ui.tip.name;
   $('tip-water').style.width = ui.tip.water;
   $('tip-water').style.background = ui.tip.wet ? '#58b4ee' : '#d9534f';
@@ -3062,8 +3220,8 @@ function stationUi(st, actLbl) {
     let n = 0;
     for (let k = 0; k < 4; k++) {
       const d = slotsData[bed * 4 + k];
-      if (d.state === 'growing') growing++;
-      if (d.state === 'growing' && d.water <= 0.7) n++;
+      if (d.state === 'growing' || d.state === 'ripening') growing++;
+      if (needsWater(d)) n++;
     }
     if (!growing) return { text: 'NOTHING TO WATER', btn: 'ACT' };
     if (!n) return { text: 'BED IS WATERED', btn: 'ACT' };
@@ -3242,6 +3400,7 @@ function updateCamera(dt) {
   const cp = Math.cos(cam.pitch);
   camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * cam.dist, cam.target.y + Math.sin(cam.pitch) * cam.dist, cam.target.z + Math.cos(cam.yaw) * cp * cam.dist);
   camera.lookAt(cam.target);
+  camera.updateMatrixWorld();
 }
 
 let dayClock = 0.32;
@@ -3455,6 +3614,7 @@ function renderWeatherForecast(day = Math.floor(dayClock) + 1) {
     head.className = 'forecast-day-head';
     const date = document.createElement('b');
     date.textContent = `DAY ${forecast.day} · ${forecast.season}`;
+    row.dataset.weather = forecast.weather.id;
     const condition = document.createElement('strong');
     condition.textContent = forecast.weather.label;
     head.append(date, condition);
@@ -3484,6 +3644,7 @@ function updateWeatherHud(day = Math.floor(dayClock) + 1) {
   el.textContent = `${weather.label} · ${weather.detail}`;
   if (!$('weather-forecast')?.classList.contains('hidden')) renderWeatherForecast(day);
   el.dataset.weather = weather.id;
+  el.dataset.label = weather.label;
   el.title = `${weather.detail}. ${calendar.event.name}: ${calendar.event.detail} Outdoor growth multiplier ${weather.growth.toFixed(2)}; outdoor water use multiplier ${weather.waterUse.toFixed(2)}. Greenhouse and warehouse growing conditions are climate controlled.`;
   el.setAttribute('aria-label', `Day ${day} weather: ${weather.label}. ${weather.detail}. ${calendar.name}, ${calendar.event.name}.`);
 }
@@ -4367,6 +4528,7 @@ function blankPlots(list, meshes) {
 }
 
 function resetWorld() {
+  trackTask('');
   dayClock = 0.32;
   taskSig = '';
   state.seeds = starterSeeds();
@@ -4582,6 +4744,7 @@ function setIcon(btn, on) {
 }
 
 function setInv(open) {
+  if (open) setTasksOpen(false);
   if (open) paintBag(state.strainPick);
   $('inv').classList.toggle('hidden', !open);
   setIcon($('btn-inv'), open);
@@ -4930,7 +5093,7 @@ function bindDress() {
     const open = panel.classList.contains('hidden');
     panel.classList.toggle('hidden', !open);
     $('weather').setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) renderWeatherForecast();
+    if (open) { setInv(false); renderWeatherForecast(); }
   });
   $('weather-forecast-close').addEventListener('click', (e) => {
     swallow(e);
@@ -4944,7 +5107,10 @@ function bindDress() {
       $('weather')?.setAttribute('aria-expanded', 'false');
     }
   });
+  $('route').addEventListener('click', () => trackTask(''));
+  $('bag-close').addEventListener('click', () => setInv(false));
   $('tasks-toggle').addEventListener('click', () => {
+    setInv(false);
     setTasksOpen(!tasksOpen);
   });
   $('btn-league')?.addEventListener('click', () => {
@@ -4952,7 +5118,7 @@ function bindDress() {
     const open = panel.classList.contains('hidden');
     panel.classList.toggle('hidden', !open);
     $('btn-league').setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) renderGrowerLeague();
+    if (open) { setInv(false); renderGrowerLeague(); }
   });
   addEventListener('pointerdown', (e) => {
     if (!e.target.closest?.('#league-panel, #btn-league')) {

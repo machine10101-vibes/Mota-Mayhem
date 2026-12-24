@@ -1,3 +1,4 @@
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { shedFloor, workshop } from './interiors.js';
 import { seasonalLandscape, addCountryside, creekBank, creekAt } from './countryside.js';
 import { gardenFlowers } from './garden.js';
@@ -620,6 +621,54 @@ function buildHouse() {
 }
 
 /* -------------------------------------------------------------------- beds */
+
+// Enamel nameplates share the exact wording of the field task destinations.
+// Five bits per row keeps the lettering crisp at the same scale as the rivets.
+export const BED_NAMES = ['W HOUSE', 'W MID', 'W GATE', 'E HOUSE', 'E MID', 'E GATE'];
+const LETTERS = {
+  W:[17,17,17,21,21,21,10], E:[31,16,16,30,16,16,31],
+  H:[17,17,17,31,17,17,17], O:[14,17,17,17,17,17,14],
+  U:[17,17,17,17,17,17,14], S:[15,16,16,14,1,1,30],
+  M:[17,27,21,21,17,17,17], I:[31,4,4,4,4,4,31],
+  D:[30,17,17,17,17,17,30], G:[15,16,16,23,17,17,14],
+  A:[14,17,17,31,17,17,17], T:[31,4,4,4,4,4,4],
+};
+
+export function bedPlates() {
+  const parts = BEDS.map(({x,z},i) => {
+    const label = BED_NAMES[i];
+    const faces = [];
+    const add = (g, color, u, v, depth) => {
+      const tint = new THREE.Color(color);
+      const rgb = new Float32Array(g.attributes.position.count * 3);
+      for (let k=0; k<rgb.length; k+=3) tint.toArray(rgb,k);
+      g.setAttribute('color', new THREE.BufferAttribute(rgb,3));
+      faces.push(g.translate(u,v,depth));
+    };
+    const enamel = x < 0 ? 0x13514d : 0x334369;
+    const brass = 0xf6bc60;
+    add(new THREE.BoxGeometry(50,13,3), brass, 0,6.5,-0.5);
+    add(new THREE.PlaneGeometry(48,11), enamel, 0,6.5,1.05);
+    for (const end of [-22.5,22.5]) add(new THREE.BoxGeometry(1.5,1.5,1),brass,end,6.5,1.5);
+    let left = 1 - label.length*3;
+    for (const ch of label) {
+      if (ch === ' ') { left += 4; continue; }
+      LETTERS[ch].forEach((bits,row) => {
+        for (let col=0; col<5; col++) {
+          if (bits & (16 >> col)) add(new THREE.PlaneGeometry(1,1),0xfff4cd,left+col+0.5,9.5-row,1.12);
+        }
+      });
+      left += 6;
+    }
+    // Tilt towards the raised camera. The lower edge is seated in the cedar rail.
+    const plate = mergeGeometries(faces);
+    for (const face of faces) face.dispose();
+    return plate.scale(1/22,1/22,1/22).rotateX(-0.68).translate(x,0.6,z+2.44);
+  });
+  const geometry = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  return geometry;
+}
 
 export function buildBed() {
   const m = new VoxelModel();
@@ -1476,6 +1525,9 @@ export function buildWorld() {
   const windowLight = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   place(houseFacade, windows, 1 / 8, 0, 0, -0.12, 0, [0, 0, 0], windowLight, false);
 
+  const plates = new THREE.Mesh(bedPlates(), voxelMaterial);
+  plates.receiveShadow = true;
+  group.add(plates);
   const bedGeometry = buildBed().buildGrounded(1 / 16);
   const patchGeometry = buildSoilPatch().buildGrounded(PVS);
   const slots = [];
