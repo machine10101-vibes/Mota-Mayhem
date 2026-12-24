@@ -1,3 +1,4 @@
+import { finishDownstairs, finishLoft } from './interiors.js';
 import * as THREE from 'three';
 import { VoxelModel, hash3, mix, shade, toMesh, voxelMaterial } from './voxel.js';
 import { plantMesh } from './living-plant.js';
@@ -286,14 +287,6 @@ function buildPot(big) {
   return m;
 }
 
-function buildSconce() {
-  const m = new VoxelModel();
-  m.box(-1, 0, 0, 2, 10, 2, 0x5c4030, 0.03);
-  m.box(-6, 8, 1, 7, 12, 4, 0x2c2418, 0.02);
-  m.box(-5, 9, 3, 6, 11, 6, 0xfff3c4, 0.01);
-  return m;
-}
-
 function buildLightStand() {
   const m = new VoxelModel();
   m.box(-2, 0, -2, 2, 4, 2, 0x3a4046, 0.03);
@@ -303,23 +296,18 @@ function buildLightStand() {
   return m;
 }
 
-function buildWateringCan() {
-  const m = new VoxelModel();
-  m.box(-4, 0, -3, 4, 6, 4, 0x3d8f6a, 0.03);
-  m.box(-2, 6, -2, 2, 8, 2, 0x2f7f4a, 0.02);
-  m.box(3, 3, 0, 9, 5, 2, 0x2f7f4a, 0.02);
-  m.box(-6, 4, -1, -3, 8, 1, 0x245c36, 0.02);
-  return m;
-}
-
 function buildChair() {
   const m = new VoxelModel();
   m.box(-3, 0, -3, -1, 6, -1, 0x5c4030, 0.03);
   m.box(1, 0, -3, 3, 6, -1, 0x5c4030, 0.03);
   m.box(-3, 0, 1, -1, 6, 3, 0x5c4030, 0.03);
   m.box(1, 0, 1, 3, 6, 3, 0x5c4030, 0.03);
-  m.box(-4, 6, -4, 4, 8, 4, 0x6e5030, 0.02);
-  m.box(-4, 8, -4, 4, 16, -2, 0x6e5030, 0.02);
+  m.box(-5, 6, -5, 5, 9, 5, 0x7f4624, 0.02);
+  m.box(-4,9,-4,4,11,4,0x297165);
+  m.box(-5,9,-5,5,20,-3,0x784124);
+  m.box(-4,11,-3,4,19,-2,0x389985);
+  for (const x of [-3,2]) m.set(x,16,-2,0xeeb450);
+
   return m;
 }
 
@@ -328,6 +316,12 @@ function buildShelf() {
   m.box(-12, 0, -3, 12, 2, 3, 0x6b4428, 0.03);
   m.box(-12, 10, -3, 12, 12, 3, 0x6b4428, 0.03);
   m.box(-12, 20, -3, 12, 22, 3, 0x6b4428, 0.03);
+  for (const x of [-12,10]) m.box(x,2,-3,x+2,20,3,0x513523);
+  m.box(-11,2,-3,11,20,-2,0x374f47);
+  for (let x=-10;x<10;x+=3) {
+    m.box(x,22,-2,x+2,27+(x+10)%4,2,x%2 ? 0xbf5d3e : 0x5484a1);
+    m.set(x,24,1,0xffdfa0);
+  }
   addNutrientBottle(m, -10, 2, -2);
   m.box(-3, 2, -2, 3, 7, 2, 0xe9ba3e, 0.02);
   m.box(4, 2, -2, 10, 8, 2, 0x3a6ea8, 0.02);
@@ -416,19 +410,38 @@ function buildNftTube() {
 
 function buildComputer() {
   const m = new VoxelModel();
-  m.box(-12, 0, -6, 12, 8, 7, 0x5c4030, 0.03);
-  m.box(-14, 8, -7, 14, 10, 8, 0xc4a06a, 0.02);
-  m.box(-7, 10, -6, 7, 22, -3, 0x161c14, 0.02);
-  m.box(-6, 11, -3, 6, 21, -2, 0x18374a, 0.01);
-  for (let i = 0; i < 5; i++) {
-    m.box(i * 2 - 5, 13, -3, i * 2 - 4, 14 + [1, 3, 2, 4, 5][i], -2, 0x61dbbb, 0);
-    m.set(i * 2 - 5, 19, -3, 0xb4eeeb, 0);
+  // Drawer pedestals, brass pulls and a green writing surface.
+  for (const x of [-16, 8]) {
+    m.box(x,0,-7,x+8,13,7,0x512b20);
+    for (const y of [1,5,9]) {
+      m.box(x,y,7,x+8,y+3,8,0xa65d30);
+      m.box(x+3,y+1,8,x+5,y+2,9,0xf8c561);
+    }
   }
-  m.box(-1, 10, -3, 1, 12, -1, 0x2a2a2a, 0.02);
-  m.box(-6, 10, 1, 6, 11, 5, 0x242424, 0.02);
-  for (let i = 0; i < 5; i++) m.set(i * 2 - 5, 10, 2, 0x8aa3a5, 0);
-  m.box(8, 10, -5, 13, 20, 1, 0x2c3338, 0.02);
-  m.box(9, 15, 1, 12, 17, 2, 0x7dff6a, 0.01);
+  m.box(-18,13,-9,18,15,9,0xdd9353);
+  m.box(-17,14,-8,17,15,8,0x245452);
+  m.box(-4,15,-6,4,16,-1,0x1d2732);
+  m.box(-1,16,-5,1,20,-3,0x71929a);
+  m.box(-10,18,-6,10,30,-3,0x142532);
+  m.box(-9,19,-3,9,29,-2,0x194159);
+  m.box(-8,27,-2,8,28,-1,0x7be3d4);
+  for (let i=0;i<5;i++) {
+    const x=i*2-8;
+    m.box(x,20,-2,x+1,21+[1,3,2,4,5][i],-1,0x69e6aa);
+    m.box(3,20+i,-2,6+i%3,21+i,-1,i===4?0xffbe56:0x64a6b3);
+  }
+  m.box(-8,15,1,6,16,6,0x1c2726);
+  for (let i=-7;i<6;i+=2) for (let j=2;j<6;j+=2) m.set(i,16,j,0xabc7bc);
+  m.box(8,15,2,11,17,6,0xe7dac2);
+  m.box(12,15,-7,16,25,-1,0x172b36);
+  for (const y of [17,19,21,23]) m.box(13,y,-1,15,y+1,0,y===23?0xafff71:0x437075);
+  m.box(-16,15,-7,-11,16,-2,0x965824);
+  m.box(-14,16,-5,-13,27,-4,0xf0bb63);
+  m.box(-17,25,-7,-10,28,-1,0x318366);
+  m.box(-16,24,-6,-11,25,-2,0xffe280);
+  m.box(-15,15,2,-11,19,6,0xffe3bc);
+  m.box(-14,18,3,-12,19,5,0x612e20);
+  m.box(-16,16,3,-15,18,5,0xffe3bc);
   return m;
 }
 
@@ -447,12 +460,23 @@ function buildStairs() {
     const bot = Math.max(vx(0.7), top - 4);
     m.box(x0 + 2, bot, zA, x1 - 2, top, zB, i % 2 ? 0xd2b07a : 0xb88958, 0.03);
   }
-  const rail = (x, zEnd) => {
-    m.box(x, vx(STAIR.y0 + 0.15), vx(STAIR.z0), x + 3, vx(STAIR.y1 + 0.85), vx(zEnd), 0xf3ecdc, 0.02);
-    m.box(x, vx(STAIR.y1 + 0.85), vx(STAIR.z0), x + 3, vx(STAIR.y1 + 1.05), vx(zEnd), 0xfff6df, 0.02);
-  };
-  rail(x0, STAIR.z1);
-  rail(x1 - 3, -16.25);
+  // Sloping rail, turned spindles and a brass strip at each tread.
+  for (let i = 0; i < steps; i++) {
+    const z = vx(STAIR.z0 + (STAIR.z1-STAIR.z0)*i/steps);
+    const end = vx(STAIR.z0 + (STAIR.z1-STAIR.z0)*(i+1)/steps);
+    const y = vx(STAIR.y0 + (STAIR.y1-STAIR.y0)*(i+1)/steps);
+    m.box(x0+3,y-1,z,x1-3,y,z+1,0xe8b456);
+    for (const x of [x0,x1-3]) {
+      if (x !== x0 && z >= vx(-16.25)) continue;
+      m.box(x,y-6,z,x+3,y+1,end,0x6a3a25);
+      m.box(x,y,z,x+3,y+15,z+2,0xeed5ac);
+      m.box(x,y+11,z,x+3,y+13,z+2,0xcd8a38);
+      for (let j=z;j<end;j++) {
+        const h = vx(stairHeightAt(j/16))+15;
+        m.box(x,h-2,j,x+3,h+2,j+1,0x853e20);
+      }
+    }
+  }
   return m;
 }
 
@@ -508,10 +532,6 @@ function buildHouseInterior(group, colliders, cutaway) {
     m.box(x - 80, 47, z, x + 80, 49, z + 1, accent);
     for (const offset of [-74, 72]) m.box(x + offset, 15, z, x + offset + 3, 48, z + 2, 0x80624c);
   }
-  paintWall(m, 'MOTHER', vx(-11), 36, vx(zBack) - 1, 2, 0xf3e7b0);
-  paintWall(m, 'CLONE', vx(0), 36, vx(zBack) - 1, 2, 0x145e6a);
-  paintWall(m, 'VEG', vx(11), 36, vx(zBack) - 1, 2, 0xf3e7b0);
-  m.box(vx(9.6), 12, vx(-20.3), vx(12.4), 13, vx(-19.6), 0x3a4038, 0.02);
   // Recess the hydroponic trays into two dark service strips.
   for (const z of [-342, -306]) {
     m.box(-42, 11, z-8, 54, 12, z+8, 0x304854);
@@ -533,10 +553,9 @@ function buildHouseInterior(group, colliders, cutaway) {
     m.box(-54, 15, z, -38, 17, z + 2, 0x388997);
     m.box(-47, 14, z - 1, -44, 19, z + 3, 0xc88849);
   }
+  finishDownstairs(m, paintWall);
   place(group, m, 1 / S, 0, 0, 0);
-  for (const x of [-14.6, 14.4]) place(group, buildSconce(), 1 / S, x, 1.55, -22.55);
   place(group, buildLightStand(), 1 / S, 6.35, 0.75, -16.35);
-  place(group, buildWateringCan(), 1 / S, -6.4, 0.75, -16.55);
 
   const push = (r) => colliders.push(r);
   push({ x0: xWest, x1: xEast, z0: HOUSE.back - 0.25, z1: zBack });
@@ -734,10 +753,8 @@ function buildLoft(group, push) {
     m.box(cx-2,y1+1,z0+5,cx+2,y1+34,z0+7,0x182e40);
     m.box(cx-1,y1+19,z0+7,cx+1,y1+32,z0+8,accent);
   }
-  paintFlat(m, 'VEG', vx(-10.4), vx(-16.15), y1, 2, 0xf3e7b0);
+  finishLoft(m, paintWall);
   paintFlat(m, 'BREED', vx(0), vx(-16.15), y1, 2, 0xc6f56a);
-  paintFlat(m, 'SHOP', vx(11.2), vx(-16.15), y1, 2, 0xc6f56a);
-  m.box(vx(9.2), y1, vx(-17.6), vx(14.2), y1 + 1, vx(-15.7), 0x3a6ea8, 0.02);
   place(upper, m, 1 / S, 0, 0, 0);
 
   const pot = buildPot(false);
@@ -757,7 +774,7 @@ function buildLoft(group, push) {
   });
   place(upper, buildLightStand(), 1 / S, -6.3, LOFT.y, -16.45);
   place(upper, buildLightStand(), 1 / S, 4.4, LOFT.y, -16.45);
-  for (const x of [-14.8, 14.2]) place(upper, buildSconce(), 1 / S, x, LOFT.y + 0.85, -22.4);
+
 
   const computer = { x: 11.6, z: -20.15, floorY: LOFT.y };
   place(upper, buildComputer(), 1 / S, computer.x, LOFT.y, -21.35);
@@ -783,6 +800,14 @@ function buildLoft(group, push) {
     labBench.box(x, 16, 1, x + 2, 23, 3, x < 0 ? 0x80c7ea : 0xb194de);
     labBench.box(x, 22, 1, x + 2, 24, 3, 0xf9deb2);
   }
+  for (const x of [-19,8]) {
+    labBench.box(x,1,8,x+11,12,10,0x25435a);
+    for (const y of [2,5,8]) {
+      labBench.box(x+1,y,10,x+10,y+2,11,0x42617a);
+      labBench.box(x+3,y+1,11,x+8,y+2,12,0x9dd5c3);
+    }
+  }
+  labBench.box(-22,14,10,22,15,11,x=>x<0 ? 0x88e5d4 : 0xcb8af4);
   place(upper, labBench, 1 / S, breeder.x, LOFT.y, -16.25);
   place(upper, buildChair(), 1 / S, 13.5, LOFT.y, -19.85);
   place(upper, buildShelf(), 1 / S, 14.55, LOFT.y, -18.15);

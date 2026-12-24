@@ -1,3 +1,4 @@
+import { shedFloor, workshop } from './interiors.js';
 import { seasonalLandscape, addCountryside, creekBank, creekAt } from './countryside.js';
 import { gardenFlowers } from './garden.js';
 import * as THREE from 'three';
@@ -710,49 +711,56 @@ const SHED_L = {
   z1: 116,
   door0: -38,
   door1: -6,
-  beams: [24, -4, -28],
+  // Preserve the saved row order while leaving room for the workbench.
+  beams: [24, -4, -20],
   pegs: [-26, -14, 12, 24],
 };
 const shedWX = (lx) => SHED_AT.x + lx / SHED_VX;
 const shedWZ = (lz) => SHED_AT.z + lz / SHED_VX;
 
-function buildShed() {
+export function buildShed() {
+  const front = new VoxelModel();
   const m = new VoxelModel();
   const { x0, x1, z0, z1, door0, door1 } = SHED_L;
   const wallH = 54;
   const siding = (x, y, z) => ((x + z + 100) % 8 === 0 ? 0x6e8c5e : pick([0x86a574, 0x7f9e6e, 0x8caa7a], x >> 3, 0, z, 121));
   const sideSiding = (x, y, z) => ((z + 100) % 8 === 0 ? 0x6e8c5e : 0x86a574);
   m.box(x0 - 1, 0, z0 - 1, x1 + 1, 3, z1 + 1, (x, y, z) => pick([0x8c8e90, 0x7c7e80], x >> 2, 0, z >> 2, 122), 0.05);
-  m.box(x0, 3, z1 - 2, x1, wallH, z1, siding, 0.03);
+  front.box(x0+2, 3, z1 - 2, x1-2, wallH, z1, siding, 0.03);
   m.box(x0, 3, z0, x1, wallH, z0 + 2, siding, 0.03);
   m.box(x0, 3, z0, x0 + 2, wallH, z1, sideSiding, 0.03);
   m.box(x1 - 2, 3, z0, x1, wallH, z1, sideSiding, 0.03);
-  m.delBox(door0, 3, z1 - 3, door1, 44, z1 + 1);
+  front.delBox(door0, 3, z1 - 3, door1, 44, z1 + 1);
   const fr = 0x4d3320;
-  m.box(door0 - 1, 3, z1 - 1, door0 + 1, 46, z1 + 1, fr, 0.02);
-  m.box(door1 - 1, 3, z1 - 1, door1 + 1, 46, z1 + 1, fr, 0.02);
-  m.box(door0 - 1, 44, z1 - 1, door1 + 1, 46, z1 + 1, fr, 0.02);
+  front.box(door0 - 1, 3, z1 - 1, door0 + 1, 46, z1 + 1, fr, 0.02);
+  front.box(door1 - 1, 3, z1 - 1, door1 + 1, 46, z1 + 1, fr, 0.02);
+  front.box(door0 - 1, 44, z1 - 1, door1 + 1, 46, z1 + 1, fr, 0.02);
   const punchWindow = (wx0, wy0, wx1, wy1, wz0, wz1) => {
-    m.delBox(wx0, wy0, wz0, wx1, wy1, wz1);
-    m.box(wx0, wy0, wz0, wx1, wy1, wz1, (x, y) => ((x + y) % 9 < 2 ? 0xd5ecf7 : 0x74a8c6), 0.02);
+    front.delBox(wx0, wy0, wz0, wx1, wy1, wz1);
+    front.box(wx0, wy0, wz0, wx1, wy1, wz1, (x, y) => ((x + y) % 9 < 2 ? 0xd5ecf7 : 0x74a8c6), 0.02);
     const f = 0xf3ecdc;
-    m.box(wx0 - 1, wy0 - 1, wz0, wx1 + 1, wy0 + 1, wz1 + 1, f, 0.02);
-    m.box(wx0 - 1, wy1 - 1, wz0, wx1 + 1, wy1 + 1, wz1 + 1, f, 0.02);
-    m.box(wx0 - 1, wy0, wz0, wx0 + 1, wy1, wz1 + 1, f, 0.02);
-    m.box(wx1 - 1, wy0, wz0, wx1 + 1, wy1, wz1 + 1, f, 0.02);
-    m.box(wx0 + (wx1 - wx0) / 2 - 1, wy0, wz0, wx0 + (wx1 - wx0) / 2 + 1, wy1, wz1 + 1, f, 0.02);
-    m.box(wx0, wy0 + (wy1 - wy0) / 2 - 1, wz0, wx1, wy0 + (wy1 - wy0) / 2 + 1, wz1 + 1, f, 0.02);
+    front.box(wx0 - 1, wy0 - 1, wz0, wx1 + 1, wy0 + 1, wz1 + 1, f, 0.02);
+    front.box(wx0 - 1, wy1 - 1, wz0, wx1 + 1, wy1 + 1, wz1 + 1, f, 0.02);
+    front.box(wx0 - 1, wy0, wz0, wx0 + 1, wy1, wz1 + 1, f, 0.02);
+    front.box(wx1 - 1, wy0, wz0, wx1 + 1, wy1, wz1 + 1, f, 0.02);
+    front.box(wx0 + (wx1 - wx0) / 2 - 1, wy0, wz0, wx0 + (wx1 - wx0) / 2 + 1, wy1, wz1 + 1, f, 0.02);
+    front.box(wx0, wy0 + (wy1 - wy0) / 2 - 1, wz0, wx1, wy0 + (wy1 - wy0) / 2 + 1, wz1 + 1, f, 0.02);
   };
   punchWindow(22, 20, 42, 38, z1 - 2, z1);
-  punchWindow(x1 - 2, 18, x1, 36, 36, 54);
-  punchWindow(x1 - 2, 18, x1, 36, -22, -4);
-  m.box(20, 14, z1, 44, 19, z1 + 3, 0x8a5a30, 0.04);
-  m.box(21, 17, z1 + 1, 43, 19, z1 + 2, 0x4b3424, 0.05);
+  // A side window needs its mullions in the Z plane.
+  for (const z of [36, -22]) {
+    m.box(x1-2,18,z,x1,36,z+18,(x,y,k) => (y+k+64)%9<2 ? 0xe2faf7 : 0x7db2bc);
+    for (const y of [17,26,35]) m.box(x1-3,y,z-1,x1+1,y+2,z+19,0xffeac1);
+    for (const k of [z-1,z+8,z+17]) m.box(x1-3,17,k,x1+1,37,k+2,0xffeac1);
+    m.box(x1-5,15,z-2,x1,17,z+20,0x945631);
+  }
+  front.box(20, 14, z1, 44, 19, z1 + 3, 0x8a5a30, 0.04);
+  front.box(21, 17, z1 + 1, 43, 19, z1 + 2, 0x4b3424, 0.05);
   const fc = [0xf08ab0, 0xf5d547, 0xf6f3ea, 0xb48be8];
   for (let x = 22; x < 43; x += 2) {
-    m.set(x, 19, z1 + 2, 0x3f8a2a, 0.05);
-    m.set(x, 20, z1 + 2, pick(fc, x, 0, 0, 124), 0.03);
-    m.set(x, 19, z1 + 3, 0x4a9a30, 0.05);
+    front.set(x, 19, z1 + 2, 0x3f8a2a, 0.05);
+    front.set(x, 20, z1 + 2, pick(fc, x, 0, 0, 124), 0.03);
+    front.set(x, 19, z1 + 3, 0x4a9a30, 0.05);
   }
   m.box(x0 + 2, 0, z0 + 2, x1 - 2, 1, z1 - 2, 0x3a2a1c, 0.05);
   // Staggered pine floorboards above the masonry slab.
@@ -788,7 +796,8 @@ function buildShed() {
       roof.set(x, top, gz + 1, 0x6e8c5e, 0.03);
     }
   }
-  return { shell: m, roof };
+  shedFloor(m, SHED_L.beams);
+  return { shell: m, front, roof };
 }
 
 function buildDoorLeaf(dir) {
@@ -839,32 +848,44 @@ export function cureJarGeometry() {
   return geo;
 }
 
-function buildShedInterior() {
+export function buildShedInterior() {
   const m = new VoxelModel();
   const wood = 0x8a5e36;
   for (const z of SHED_L.beams) {
     m.box(-34, 22, z - 1, 34, 24, z + 1, wood, 0.03);
+    m.box(-34,23,z,34,24,z+1,0xc48747);
+    for (const side of [-1,1]) {
+      const a=side*35;
+      m.box(a-2,3,z-2,a+2,7,z+2,0x203f3e);
+      m.box(a-2,7,z-2,a+2,8,z+2,0xe9aa45);
+      for (let i=0;i<6;i++) m.box(a-side*i-1,16+i,z-1,a-side*i+2,18+i,z+1,wood);
+    }
     for (const x of SHED_L.pegs) {
       m.box(x-1, 21, z-1, x+2, 25, z+2, 0x4b413c);
       m.box(x, 20, z, x+1, 26, z+2, 0xe4aa54);
     }
     for (const x of [-37, 34]) {
-      m.box(x, 0, z-2, x+3, 25, z+2, 0x68442b);
+      m.box(x, 8, z-2, x+3, 25, z+2, 0x68442b);
       m.box(x-1, 20, z-2, x+4, 23, z+2, 0xb17343);
     }
   }
-  for (const x of [-42, 32]) {
-    m.box(x, 5, 50, x + 10, 8, 104, 0x583c2c);
-    for (let z = 51; z <= 103; z += 9) m.box(x, 6, z, x + 10, 8, z + 2, 0xc2864d);
+  // Both jar counters are level with the item anchors at 10/16.
+  for (const x of [-43,28]) {
+    m.box(x,3,50,x+15,9,104,0x163731);
+    m.box(x,8,49,x+15,10,105,0xb5783c);
+    m.box(x+1,9,50,x+14,10,104,0x285b51);
+    const face=x<0 ? x+15 : x-1;
+    for (let z=50;z<104;z+=9) {
+      m.box(face,4,z,face+1,8,z+8,0x428475);
+      m.box(face,6,z+3,face+1,7,z+5,0xffc672);
+      m.box(x,9,z,x+15,10,z+1,0xe6b465);
+    }
   }
-  m.box(-40, 8, 50, -31, 10, 104, wood, 0.03);
-  m.box(31, 8, 50, 40, 10, 104, wood, 0.03);
-  for (const z of [50, 76, 102]) {
-    m.box(-42, 0, z, -40, 10, z + 2, wood, 0.03);
-    m.box(40, 0, z, 42, 10, z + 2, wood, 0.03);
-  }
-  return m;
+  const lit = new VoxelModel();
+  workshop(m, lit);
+  return { furniture: m, lit, beams: SHED_L.beams, pegs: SHED_L.pegs };
 }
+
 
 const EAVES = 3.75;
 
@@ -1489,7 +1510,11 @@ export function buildWorld() {
   doorR.add(toMesh(buildDoorLeaf(-1), SHED_S));
   doorR.position.set(shedWX(SHED_L.door1), 0, doorZ);
   group.add(doorR);
-  place(group, buildShedInterior(), SHED_S, SHED_AT.x, 0, SHED_AT.z);
+  const shedFront = place(group, shedParts.front, SHED_S, SHED_AT.x, 0, SHED_AT.z);
+  const interior = buildShedInterior();
+  place(group, interior.furniture, SHED_S, SHED_AT.x, 0, SHED_AT.z);
+  place(group, interior.lit, SHED_S, SHED_AT.x, 0, SHED_AT.z, 0, [0,0,0],
+    new THREE.MeshBasicMaterial({ vertexColors: true }), false);
   const budGeo = harvestGeometry('bd');
   const jarGeo = cureJarGeometry();
   const jarMat = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 52, specular: 0x66777a });
@@ -1524,6 +1549,7 @@ export function buildWorld() {
   );
   const shed = {
     roof: shedRoof,
+    front: shedFront,
     doorL,
     doorR,
     open: false,
@@ -1645,6 +1671,8 @@ export function buildWorld() {
   const smokeAt = new THREE.Vector3(66 / 8, 140 / 8, -139 / 8);
 
   function groundHeight(x, z, y = 0) {
+    if (x >= shedWX(SHED_L.x0) && x <= shedWX(SHED_L.x1)
+        && z >= shedWZ(SHED_L.z0) && z <= shedWZ(SHED_L.z1)) return 3 / SHED_VX;
     const house = estate.house;
     if (house.onStair(x, z, y)) return house.stairHeight(z);
     if (y > 2.2 && house.onLoft(x, z)) return LOFT.y;

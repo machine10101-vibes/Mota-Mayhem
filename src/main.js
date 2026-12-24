@@ -284,21 +284,21 @@ function spawnTokens() {
   };
   for (const mom of world.house.mothers) {
     if (!mom.locked) continue;
-    add(mom.x, 2.85, mom.z, scene, () => !motherOpen(mom), 1.05);
+    add(mom.x, 2.85, mom.z, scene, () => !motherOpen(mom), 0.58);
   }
   const lockedTrays = world.house.trays.filter((t) => t.locked);
   if (lockedTrays.length) {
     const x = lockedTrays.reduce((n, t) => n + t.x, 0) / lockedTrays.length;
-    add(x, 2.7, lockedTrays[0].z, scene, () => !trayOpen(lockedTrays[0]), 1.05);
+    add(x + 2.1, 2.32, lockedTrays[0].z, scene, () => !trayOpen(lockedTrays[0]), 0.51);
   }
   const westPots = world.house.veg.filter((v) => v.room === 'west');
   if (westPots.length) {
     const x = westPots.reduce((n, p) => n + p.x, 0) / westPots.length;
     const z = westPots.reduce((n, p) => n + p.z, 0) / westPots.length;
-    add(x, westPots[0].y + 1.65, z, world.house.upper, () => !vegOpen(westPots[0]), 1.05);
+    add(x, westPots[0].y + 1.65, z, world.house.upper, () => !vegOpen(westPots[0]), 0.58);
   }
   const breedPots = world.house.veg.filter((v) => v.room === 'center');
-  if (breedPots.length) add(0, breedPots[0].y + 1.65, -20.1, world.house.upper, () => !world.house.vegCenter, 1.05);
+  if (breedPots.length) add(0, breedPots[0].y + 1.65, -20.1, world.house.upper, () => !world.house.vegCenter, 0.58);
   BEDS.forEach((b, bed) => add(b.x, 1.73, b.z, scene, () => !!slotsData[bed * 4]?.locked, 0.84));
 }
 
@@ -2155,7 +2155,9 @@ function updateShed(dt) {
   shed.doorL.rotation.y += (swing - shed.doorL.rotation.y) * k;
   shed.doorR.rotation.y += (-swing - shed.doorR.rotation.y) * k;
   const nearDoor = (shed.door.x - P.x) ** 2 + (shed.door.z - P.z) ** 2 < 2.8 * 2.8;
-  shed.roof.visible = !(shed.open && (shed.contains(P.x, P.z) || nearDoor));
+  const insideShed = shed.contains(P.x, P.z);
+  shed.roof.visible = !(insideShed || (shed.open && nearDoor));
+  shed.front.visible = shed.doorL.visible = shed.doorR.visible = !insideShed;
   for (const h of shed.hooks) {
     const it = h.item;
     if (!it) { processingMeter(h, 0, 0, false); continue; }
@@ -2274,14 +2276,24 @@ function updateShed(dt) {
   const nearWh = W.owned && W.open && Math.abs(P.z) < 2.1 && P.x > 20.4 && P.x < 25.2;
   W.roof.visible = !(W.owned && (W.contains(P.x, P.z) || (W.open && nearWh)));
   W.forSale.visible = !W.owned;
-  world.lot.mesh.visible = !W.owned;
+  world.lot.mesh.visible = !W.owned && !insideShed;
   const gh = world.greenhouse;
   gh.canopy.visible = !(gh.owned && gh.contains(P.x, P.z));
   const scenery = world.scenery;
   if (scenery) {
     const inH = house.contains(P.x, P.z);
-    scenery.lamps.down.intensity = inH && P.y < 2.15 ? 6.5 : 0;
-    scenery.lamps.loft.intensity = inH && P.y > 1.55 ? 5.5 : 0;
+    // Share the downstairs light with the shed to keep the light count fixed.
+    const { down, loft } = scenery.lamps;
+    const roomX = THREE.MathUtils.clamp(P.x, -11, 11);
+    if (insideShed) down.position.set(16, 3.1, THREE.MathUtils.clamp(P.z-1, -10, -5));
+    else down.position.set(roomX, 3.3, -19.45);
+    if (down.userData.shed !== insideShed) {
+      down.userData.shed = insideShed;
+      down.color.setHex(insideShed ? 0xffce8c : 0xffebc4);
+    }
+    down.intensity = insideShed ? 15 : inH && P.y < 2.15 ? 10 : 0;
+    loft.position.set(roomX, LOFT.y+2.25, -19.65);
+    loft.intensity = inH && P.y > 1.55 ? 9 : 0;
     scenery.lamps.wh.intensity = W.owned && W.contains(P.x, P.z) ? 7 : 0;
     for (const fan of scenery.fans) fan.rotation.z += dt * 9;
   }
@@ -3200,7 +3212,7 @@ function updateCamera(dt) {
   } else if (state.mode === 'play') {
     const W = world.warehouse;
     const inWh = W.contains(P.x, P.z) || (W.owned && W.open && Math.abs(P.z) < 1.35 && P.x > 22.2 && P.x < 24.8);
-    const indoor = P.z < -13.8 || inWh;
+    const indoor = P.z < -13.8 || inWh || world.shed.contains(P.x, P.z);
     cam.pitch += ((indoor ? 1.08 : 0.85) - cam.pitch) * k;
     let xLo = -11;
     let xHi = P.x > 10 ? 18 : 11;

@@ -1,3 +1,4 @@
+import { SHED_LANTERNS } from './interiors.js';
 import * as THREE from 'three';
 import { VoxelModel, hash3, toMesh, voxelMaterial } from './voxel.js';
 import { LOFT, WH } from './estate.js';
@@ -122,22 +123,6 @@ function addFan(parent, fans, x, y, z, rotY) {
   fan.rotation.y = rotY;
   parent.add(fan);
   fans.push(fan.userData.blades);
-}
-
-function runner(group, x, z, w, d, voxelY, c0, c1) {
-  const m = new VoxelModel();
-  const x0 = Math.round((x - w / 2) * S);
-  const x1 = Math.round((x + w / 2) * S);
-  const z0 = Math.round((z - d / 2) * S);
-  const z1 = Math.round((z + d / 2) * S);
-  for (let px = x0; px < x1; px++) {
-    for (let pz = z0; pz < z1; pz++) {
-      const edge = px === x0 || pz === z0 || px === x1 - 1 || pz === z1 - 1;
-      const stripe = Math.floor((pz - z0) / 3) % 2;
-      m.set(px, voxelY, pz, edge ? 0x2a2418 : stripe ? c0 : c1, 0.02);
-    }
-  }
-  put(group, m, 1 / S, 0, 0, 0, 0, voxelMaterial, false);
 }
 
 function hangSheets(group, spots) {
@@ -436,25 +421,6 @@ function buildMailbox() {
   return m;
 }
 
-function buildBench() {
-  const m = new VoxelModel();
-  m.box(-18, 8, -6, 18, 11, 6, 0x8a5e36, 0.03);
-  for (const x of [-16, 12]) for (const z of [-4, 3]) m.box(x, 0, z, x + 3, 8, z + 3, 0x5c4030, 0.03);
-  m.box(-14, 11, -3, -6, 16, 2, 0xc9a24a, 0.02);
-  m.box(-4, 11, -2, 2, 14, 2, 0x3d8f6a, 0.02);
-  m.box(5, 11, -4, 14, 13, 3, 0x6e5030, 0.03);
-  return m;
-}
-
-function buildTools() {
-  const m = new VoxelModel();
-  m.box(-10, 0, 0, 10, 14, 1, 0x6b4428, 0.03);
-  m.box(-7, 2, 1, -5, 12, 2, 0xb7bcc2, 0.02);
-  m.box(2, 3, 1, 4, 12, 2, 0x8a5a30, 0.03);
-  m.box(1, 10, 1, 7, 12, 2, 0xd5dbd6, 0.02);
-  return m;
-}
-
 function buildBasket() {
   const m = new VoxelModel();
   m.box(-1, 4, 0, 1, 10, 1, 0x5c4030, 0.02);
@@ -535,17 +501,6 @@ function buildCrate(body, tape) {
   const m = new VoxelModel();
   m.box(0, 0, 0, 8, 6, 6, body, 0.04);
   m.box(3, 0, 0, 5, 6, 6, tape, 0);
-  return m;
-}
-
-function buildPoster() {
-  const m = new VoxelModel();
-  m.box(0, 0, 0, 14, 18, 1, 0xf4efe2, 0.02);
-  m.box(2, 2, 1, 12, 16, 2, 0x21401c, 0.02);
-  m.box(6, 4, 2, 8, 14, 3, 0x93c85a, 0);
-  m.box(3, 8, 2, 11, 11, 3, 0x6fa23f, 0);
-  m.box(4, 6, 2, 6, 9, 3, 0x8ed15a, 0);
-  m.box(8, 6, 2, 10, 9, 3, 0x8ed15a, 0);
   return m;
 }
 
@@ -728,40 +683,31 @@ function dressYard(group, colliders, bulbs, night, spigots) {
 }
 
 function dressRooms(group, fans) {
-  placePanel(group, -11, 3.05, -19.15, 12, 6, 0xf0d7a4);
   const strips = new VoxelModel();
   for (const z of [-342,-306]) {
     for (const cx of [-27,-5,17,39]) strips.box(cx-4, 14, z+6, cx+4, 15, z+7, 0x8affea, 0);
   }
-  put(group, strips, 1/S, 0, 0, 0, 0, glowMat, false);
-  placePanel(group, 10.9, 3.08, -20.2, 12, 5, 0xf3e2b0);
 
+  // Bright faces on the cornices, in the same batch as the service strips.
+  for (const center of [-176,176]) for (const side of [-1,1]) {
+    const x = center+side*46;
+    strips.box(x-18,48,-362,x+18,49,-361,0xffdf98,0);
+  }
+  put(group, strips, 1/S, 0, 0, 0, 0, glowMat, false);
   const mother = makeReadout('76F', '60H', 0xfff0c0);
   mother.position.set(-16.15, 1.2, -20.3);
   mother.rotation.y = Math.PI / 2;
   group.add(mother);
   const clone = makeReadout('78F', '75H', 0x9aecff);
-  clone.position.set(-4.91, 1.24, -23.05);
-  clone.scale.setScalar(0.9);
+  clone.position.set(-5.05, 1.44, -22.78);
+  clone.scale.setScalar(0.53);
   group.add(clone);
   const veg = makeReadout('18/6', 'VEG', 0xfff6d4);
   veg.position.set(16.15, 1.2, -21.6);
   veg.rotation.y = -Math.PI / 2;
   group.add(veg);
 
-  hangSheets(group, [
-    [-15.2, 1.15, -23.12, 0.22, 1.35, 0.06],
-    [-13.4, 1.15, -23.12, 0.22, 1.35, 0.06],
-    [-11.5, 1.15, -23.12, 0.22, 1.35, 0.06],
-    [-9.4, 1.15, -23.12, 0.22, 1.35, 0.06],
-    [7.1, 1.15, -23.12, 0.22, 1.35, 0.06],
-    [9.2, 1.15, -23.12, 0.22, 1.35, 0.06],
-    [11.4, 1.15, -23.12, 0.22, 1.35, 0.06],
-    [13.5, 1.15, -23.12, 0.22, 1.35, 0.06],
-  ]);
-  runner(group, -11, -19.6, 1.15, 2.6, 12, 0x6e5030, 0xc4a06a);
-  runner(group, 10.9, -20.2, 1.2, 1.15, 12, 0x8a6844, 0xc4a06a);
-
+  put(group, buildCan(), 1 / S, -6.4, 0.75, -16.55);
   addFan(group, fans, -15.85, 0.78, -18.4, Math.PI / 2);
   addFan(group, fans, 4.55, 0.78, -16.7, Math.PI);
   addFan(group, fans, 15.55, 0.78, -16.7, -Math.PI / 2);
@@ -769,7 +715,6 @@ function dressRooms(group, fans) {
 
 function dressLoft(upper, fans) {
   const y = LOFT.y;
-  placePanel(upper, -10.9, y + 1.72, -21.55, 8, 3, 0xf3e2b0);
   // Keep the helix and specimens visible from above.
   const strips = new VoxelModel();
   for (const side of [-1,1]) {
@@ -781,6 +726,7 @@ function dressLoft(upper, fans) {
       for (const dx of [-11,11]) strips.box(side*42+dx-1, 0, z-2, side*42+dx+1, 1, z+3, tint, 0);
     }
   }
+  for (const cx of [-219,-127]) strips.box(cx-18,30,-354,cx+18,31,-353,0xffdf98,0);
   put(upper, strips, 1/S, 0, y, 0, 0, glowMat, false);
   const west = makeReadout('18/6', 'VEG', 0xfff6d4);
   west.position.set(-14.8, y + 0.55, -20.6);
@@ -791,31 +737,19 @@ function dressLoft(upper, fans) {
   mid.rotation.y = -Math.PI / 2;
   upper.add(mid);
 
-  hangSheets(upper, [
-    [-14.6, y + 0.45, -22.85, 0.2, 1.15, 0.06],
-    [-12.2, y + 0.45, -22.85, 0.2, 1.15, 0.06],
-    [-9.6, y + 0.45, -22.85, 0.2, 1.15, 0.06],
-    [-3.5, y + 0.45, -22.85, 0.2, 1.15, 0.06],
-    [-1.1, y + 0.45, -22.85, 0.2, 1.15, 0.06],
-    [1.3, y + 0.45, -22.85, 0.2, 1.15, 0.06],
-  ]);
-  runner(upper, -10.9, -20.9, 1.05, 1.5, 58, 0x8a6844, 0xc4a06a);
-
-  runner(upper, 12.2, -17.6, 1.8, 1.15, 58, 0x243428, 0x314434);
-
   addFan(upper, fans, -15.7, y, -17.2, Math.PI / 2);
   addFan(upper, fans, 4.7, y, -16.8, -Math.PI / 2);
 
   const board = new VoxelModel();
-  board.box(0, 0, 0, 28, 12, 2, 0x141814, 0.02);
+  board.box(-2,-3,0,36,13,2,0xd39149);
+  board.box(-1,-2,1,35,12,3,0x102d31);
   const neon = new VoxelModel();
-  stamp(neon, 'OPEN', 2, 9, 3, 0xffffff, 2);
+  stamp(neon, 'OPEN', 2, 9, 3, 0xabff76, 2);
   const sign = new THREE.Group();
   sign.add(toMesh(board, 1 / S));
-  sign.add(toMesh(neon, 1 / S, [0, 0, 0], new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xb6ff6a }), false));
-  sign.position.set(8.4, y + 1.2, -22.85);
+  sign.add(toMesh(neon, 1 / S, [0, 0, 0], glowMat, false));
+  sign.position.set(6.8, y + 1.14, -22.64);
   upper.add(sign);
-  put(upper, buildPoster(), 1 / S, 14.15, y + 0.7, -22.9);
   put(upper, buildCrate(0xc4a06a, 0xf3e7b0), 1 / S, 15.15, y, -16.85);
   put(upper, buildCrate(0x8a5e36, 0x3d8f6a), 1 / S, 15.05, y + 0.4, -16.7, 0.2);
 }
@@ -847,24 +781,7 @@ function dressWarehouse(group, colliders, warehouse, fans) {
 }
 
 function dressShed(group, fans) {
-  put(group, buildBench(), 1 / S, 16, 0.22, -11.49);
-  put(group, buildTools(), 1 / S, 16.1, 1.23, -11.87);
-  const shelf = new VoxelModel();
-  const light = new VoxelModel();
-  for (const x of [-36,14]) {
-    shelf.box(x,22,0,x+22,24,6,0x714727);
-    shelf.box(x,36,0,x+22,38,6,0x714727);
-    for (let i = 0; i < 4; i++) {
-      const start = x+2+i*5;
-      const h = 29+i%3;
-      shelf.box(start,24,1,start+3,h,4,[0x45716a,0x9e5535,0xd39a47,0x9fbc94][i]);
-      shelf.box(start,h,1,start+3,h+1,4,0xe5bb73);
-    }
-    light.box(x+1,35,3,x+21,36,5,0xffcd82,0);
-  }
-  put(group,shelf,1/S,16,0,-11.87);
-  put(group,light,1/S,16,0,-11.87,0,glowMat,false);
-  addFan(group, fans, 18.25, 0, -7.6, -Math.PI / 2);
+  addFan(group, fans, 18.25, 3/16, -7.6, -Math.PI / 2);
 }
 
 function dressGreenhouse(group, canopy) {
@@ -907,6 +824,11 @@ function makeHalos(group, bulbs, lights, fire) {
     halo.scale.setScalar(size);
     halos.add(halo);
   };
+  for (const x of [13.55,18.45]) for (const z of SHED_LANTERNS) {
+    add(amber, x, 33/S, -9.5+z/S, 1.7);
+  }
+  for (const x of [-222,-130,130,222]) add(amber,x/S,3.04,-22.5,2.2);
+  add(amber,16,2.7,-10.87,2.1);
   for (const b of bulbs) add(amber, b.position.x, b.position.y + 0.12, b.position.z, b.position.y > 0.5 ? 1.3 : 2);
   for (const lamp of lights) add(amber, lamp.position.x, lamp.position.y, lamp.position.z, 2.35);
   for (const x of [-18.625, -14.375]) for (const z of [5, 8]) add(ice, x, 1.36, z, 2.1);
