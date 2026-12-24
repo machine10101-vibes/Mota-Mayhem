@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DoubleSide, Raycaster, Vector3 } from 'three';
+import { DoubleSide, Group, Raycaster, Vector3 } from 'three';
 import { gardenFlowers } from '../src/garden.js';
 import { harvestGeometry, plantGeometry } from '../src/living-plant.js';
 import { STRAIN_IDS, registerHybridStrain, clearHybridStrains } from '../src/strains.js';
-import { greenhousePanes, cureJarGeometry } from '../src/world.js';
+import { placeSpigots, porchCat } from '../src/dressing.js';
+import { buildHouseDoor } from '../src/estate.js';
+import { BEDS, BED_SIZE, greenhousePanes, cureJarGeometry } from '../src/world.js';
 
 test('hanging flowers pivot at the cut stem and clear the floor at full scale', () => {
   for (const id of STRAIN_IDS) {
@@ -58,4 +60,51 @@ test('garden flower placement is deterministic and batched', () => {
   assert.ok(a.isMesh && a.children.length === 0 && a.receiveShadow);
   assert.deepEqual(a.geometry.attributes.position.array, b.geometry.attributes.position.array);
   assert.ok(a.geometry.index.array.every(i => i < a.geometry.attributes.position.count));
+});
+
+test('the detailed door keeps the original hinge, opening and moving glass', () => {
+  const door = buildHouseDoor();
+  const { min, max } = door.build(1/16).boundingBox;
+  assert.equal(min.x, 0);
+  assert.equal(min.y, 0);
+  assert.equal(max.x, 18/8);
+  assert.equal(max.y, 26/8);
+  for (let x = 5; x < 31; x++) for (let y = 26; y < 47; y++) {
+    assert.ok(door.has(x, y, 3));
+  }
+});
+
+test('the porch cat moves its head and tail while its paws stay on the cushion', () => {
+  const { root, update } = porchCat();
+  assert.equal(root.geometry.boundingBox.min.y, 0);
+  const [head, tail] = root.children;
+  const parts = root.children.map(part => part.geometry);
+  update(0);
+  const look = head.rotation.y, curl = tail.rotation.z;
+  update(1);
+  assert.notEqual(head.rotation.y, look);
+  assert.notEqual(tail.rotation.z, curl);
+  assert.equal(root.position.y, 0);
+  root.children.forEach((part, i) => assert.equal(part.geometry, parts[i]));
+});
+
+test('all six nozzles face their own beds and water originates at the tip', () => {
+  const group = new Group(), colliders = [];
+  const taps = BEDS.map(({ x, z }) => ({ x, z }));
+  placeSpigots(group, colliders, taps);
+  assert.equal(colliders.length, 6);
+  assert.equal(group.children.length, taps.length);
+  taps.forEach(({ x, z, bed, outlet }, i) => {
+    const mesh = group.children[i];
+    assert.equal(mesh.geometry, group.children[0].geometry);
+    assert.equal(bed, i);
+    assert.equal(Math.abs(x - BEDS[i].x), 3.25);
+    assert.equal(z, BEDS[i].z);
+    assert.ok(Math.abs(outlet.z - z) < 1e-6);
+    assert.ok(Math.abs(outlet.x - BEDS[i].x) < BED_SIZE.w/2);
+    const local = mesh.worldToLocal(outlet.clone());
+    assert.ok(Math.abs(local.z - mesh.geometry.boundingBox.max.z) < 1e-6);
+    assert.ok(Math.abs(local.x) < 1e-6);
+    assert.ok(local.y > 0.75);
+  });
 });

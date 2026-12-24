@@ -2068,9 +2068,9 @@ function actSpigot(tap) {
   for (let k = 0; k < 18; k++) {
     later(k * 0.028, () =>
       particles.emit({
-        x: tap.x + dx * 0.25,
-        y: 0.95,
-        z: tap.z,
+        x: tap.outlet.x,
+        y: tap.outlet.y,
+        z: tap.outlet.z,
         vx: dx * (1.1 + Math.random() * 0.8),
         vy: 1.3 + Math.random() * 0.7,
         vz: (Math.random() - 0.5) * 0.9,
@@ -3655,8 +3655,9 @@ function frame(now) {
   updatePlants(dt, time);
   updateShed(dt);
   updateDay(dt, time);
-  butterflies.update(time, insectsActive);
-  fireflies.update(time, insectsActive ? nightIntensity(dayClock % 1) : 0);
+  const nightLevel = nightIntensity(dayClock % 1);
+  butterflies.update(time, insectsActive && nightLevel < 0.5);
+  fireflies.update(time, insectsActive ? nightLevel : 0);
   smokeT -= dt;
   if (smokeT <= 0 && world.house.roof.visible) {
     smokeT = 0.32;

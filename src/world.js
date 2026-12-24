@@ -112,6 +112,11 @@ function buildGround(flowers) {
         m.set(vx,-1,vz,pick([0x997956,0xab8963,0x8f7154],vx,0,vz,3),0.06);
         continue;
       }
+      // Keep the stair treads and decking clear of grass and petals.
+      if ((wz < -10.75 && Math.abs(wx) < 5.24) || (wz < -9.6 && Math.abs(wx) < 4.24)) {
+        m.set(vx, -1, vz, 0x64472f);
+        continue;
+      }
       const stripe = Math.floor((wx + 20) / 2.5) & 1;
       const patch = (noise2(wx * 0.4, wz * 0.4, 2) - 0.5) * 0.14;
       let base = stripe ? 0x69a052 : 0x609348;
@@ -143,6 +148,15 @@ function buildGround(flowers) {
       if (Math.abs(z) < 1 || Math.abs(z - 5.5) < 1.1) continue;
       flowers.push({ x: side * (1.58 + hash3(i, side, 0) * 0.42), y: 0, z,
         tint: [0xffcb41, 0xffe7ab, 0xb69aff][Math.floor(i / 5) % 3], size: 0.13 + hash3(i, 7, side) * 0.07 });
+    }
+  }
+  // Terracotta pots share the meadow mesh and its winter visibility.
+  for (const side of [-1, 1]) {
+    const x = side * 6.55;
+    for (let i = 0; i < 13; i++) {
+      const a = i * 2.4, r = Math.sqrt(i / 12) * 0.32;
+      flowers.push({ x: x + Math.cos(a)*r, y: 0.75, z: -12.85 + Math.sin(a)*r,
+        tint: [0xff7150, 0xffce54, 0xffebe1, 0xe84371][i%4], size: 0.27 - r*0.38 });
     }
   }
   // Remove generated tufts inside the paved courtyard, including overhanging petals.
@@ -398,7 +412,11 @@ function buildHouse() {
   for (const window of FRONT_WINDOWS) windowCut(facade, ...window, WZ);
   facade.box(X0 - 1, 58, WZ - 2, X1 + 1, 62, WZ + 1, 0xf3ecdc, 0.02);
   facade.delBox(-9, 6, WZ - 2, 9, 42, WZ);
-  facade.box(-8, 32, WZ - 1, 8, 40, WZ, (x, y) => (((x + y) % 7) < 2 ? 0xd5ecf7 : 0x6fa6c8), 0.02);
+  facade.box(-9, 32, WZ - 1, 9, 42, WZ, (x, y) => {
+    if (y === 32 || y >= 40 || x === -9 || x === 8 || x === -1 || x === 0) return 0x315b49;
+    const diamond = Math.abs(Math.abs(x + 0.5) - 4.5) + Math.abs(y - 36);
+    return diamond === 3 ? 0x254343 : diamond < 3 ? 0xffca63 : 0x62b3ac;
+  }, 0.02);
   facade.box(-9, 30, WZ - 1, 9, 32, WZ + 1, 0xf3ecdc, 0.02);
   const df = 0xf3ecdc;
   facade.box(-11, 6, WZ - 1, -9, 44, WZ + 1, df, 0.02);
@@ -509,7 +527,8 @@ function buildHouse() {
     for (const y of [7, 11, 36, 40]) facade.box(x-1, y, -112, x+3, y+1, -108, 0xd4a365);
   }
   for (const x of [-44, 44]) {
-    m.box(x-3, 6, -93, x+3, 12, -87, 0x446648);
+    m.box(x-3, 0, -93, x+3, 12, -87, 0x446648);
+    m.box(x-4, 0, -94, x+4, 2, -86, 0x997862);
     for (const y of [12, 28, 33]) m.box(x-3, y, -93, x+3, y+1, -87, 0xd5a25e);
   }
   const clap = (x, y, z) => {

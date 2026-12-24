@@ -234,15 +234,36 @@ function paintWall(m, text, cx, cy, z, scale, col) {
   }
 }
 
-function buildHouseDoor() {
+// Keep the hinge at x=0 and the original 18 x 26 opening. Use a finer
+// grid here so both the leading and the panes swing with the door.
+export function buildHouseDoor() {
   const m = new VoxelModel();
-  const wood = (x, y) => (x % 5 === 0 ? 0x5a3d25 : hash3(x, y, 1, 9) > 0.5 ? 0x7a5636 : 0x6d4c30);
-  m.box(0, 0, -1, 18, 26, 1, wood, 0.03);
-  m.box(3, 2, 1, 8, 11, 2, 0x8d6844, 0.03);
-  m.box(10, 2, 1, 16, 11, 2, 0x8d6844, 0.03);
-  m.box(3, 13, 1, 8, 23, 2, 0x8d6844, 0.03);
-  m.box(10, 13, 1, 16, 23, 2, 0x8d6844, 0.03);
-  m.box(14, 11, 1, 16, 15, 3, 0xe9ba3e, 0.02);
+  const oak = (x, y) => shade(0x874a2b, 0.87 + hash3(x, y >> 3, 0) * 0.28);
+  m.box(0, 0, -2, 36, 52, 2, oak, 0.03);
+  for (const x of [3, 19]) {
+    m.box(x, 4, 2, x+14, 21, 3, 0x4c2e21);
+    m.box(x+1, 5, 3, x+13, 20, 4, 0xc48446);
+    m.box(x+2, 6, 3, x+12, 19, 4, 0x61371e);
+    m.box(x+3, 7, 3, x+11, 18, 5, oak);
+  }
+  // A fanlight of amber glass over layered green hills.
+  m.box(3, 24, 2, 33, 49, 3, 0x4a2c20);
+  m.box(4, 25, 3, 32, 48, 4, 0xe2aa5a);
+  m.box(5, 26, -2, 31, 47, 4, (x,y) => {
+    const u = x - 17.5, v = y - 32;
+    const r = Math.hypot(u, v);
+    const hill = Math.round(1 + 2.5 * Math.sin(u * 0.25) - v);
+    const lead = 0x233c43;
+    if (hill >= 0) return hill === 0 || hill === 4 ? lead : hill < 4 ? 0x46b38c : 0x207568;
+    if (r < 5.4) return r > 4.5 ? lead : 0xffdc72;
+    const ray = Math.atan2(v, u) * 8 / Math.PI;
+    if (Math.abs(ray - Math.round(ray)) * r < 1.12) return lead;
+    return Math.floor(ray) % 2 ? mix(0xffbc5a, 0xec7249, r/19) : mix(0xffef95, 0xf39849, r/19);
+  }, 0.025);
+  m.box(1, 1, 2, 35, 3, 3, 0xc98c3e);
+  m.box(29, 18, 4, 33, 25, 5, 0x4e3526);
+  m.box(30, 19, 5, 32, 24, 6, 0xeeb64c);
+  m.box(27, 22, 6, 32, 24, 7, 0xffd970);
   return m;
 }
 
@@ -529,7 +550,7 @@ function buildHouseInterior(group, colliders, cutaway) {
   }
 
   const door = new THREE.Group();
-  door.add(toMesh(buildHouseDoor(), 1 / 8));
+  door.add(toMesh(buildHouseDoor(), 1 / 16));
   door.position.set(-9 / 8, 0.75, -13.9);
   group.add(door);
 

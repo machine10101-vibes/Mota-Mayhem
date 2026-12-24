@@ -174,11 +174,17 @@ function buildLantern() {
 }
 
 function buildSconce() {
-  const wood = new VoxelModel();
-  wood.box(-1, 0, 0, 2, 6, 2, 0x5c4030, 0.03);
-  wood.box(-4, 4, 1, 4, 7, 3, 0x2c2418, 0.02);
-  const glow = new VoxelModel();
-  glow.box(-3, 1, 3, 3, 4, 5, 0xfff1c2, 0);
+  const wood = new VoxelModel(), glow = new VoxelModel();
+  wood.box(-2, 0, -2, 2, 12, 2, 0x55372b);
+  wood.box(-1, 4, 2, 1, 7, 6, 0xb17a40);
+  for (const y of [1, 10]) {
+    wood.box(-5, y, 2, 5, y+1, 11, 0x24433d);
+    wood.box(-4, y+1, 3, 4, y+2, 10, 0xcb883b);
+  }
+  for (const x of [-4, 3]) for (const z of [3, 9]) wood.box(x, 3, z, x+1, 10, z+1, 0x56412c);
+  wood.box(-3, 12, 4, 3, 13, 9, 0x35685a);
+  wood.box(-1, 13, 5, 1, 15, 8, 0xe6a647);
+  glow.box(-3, 3, 4, 3, 10, 9, (x,y) => y > 4 && y < 9 ? 0xfff4c9 : 0xffb451, 0);
   return { wood, glow };
 }
 
@@ -192,48 +198,87 @@ function buildBulb() {
 
 function buildChair() {
   const m = new VoxelModel();
-  m.box(-4, 0, -4, -2, 6, -2, 0xf3ecdc, 0.02);
-  m.box(2, 0, -4, 4, 6, -2, 0xf3ecdc, 0.02);
-  m.box(-4, 0, 2, -2, 6, 4, 0xf3ecdc, 0.02);
-  m.box(2, 0, 2, 4, 6, 4, 0xf3ecdc, 0.02);
-  m.box(-5, 6, -5, 5, 8, 5, 0x2f6a3a, 0.03);
-  m.box(-5, 8, -5, 5, 16, -3, 0xf7f4ea, 0.02);
-  m.box(-4, 10, -4, 4, 14, -3, 0x3f7a4a, 0.02);
+  const ivory = 0xffefcb;
+  for (const x of [-7, 5]) {
+    m.box(x, 0, -7, x+2, 20, -5, ivory);
+    m.box(x, 0, 4, x+2, 12, 6, ivory);
+    m.box(x, 12, -6, x+2, 13, 7, 0xc78644);
+  }
+  for (let x = -5; x < 5; x += 2) m.box(x, 7, -7, x+1, 19, -6, ivory);
+  m.box(-7, 18, -7, 7, 20, -5, ivory);
+  m.box(-7, 6, -6, 7, 8, 6, 0xb5723b);
+  m.box(-6, 8, -5, 6, 10, 6, (x,y,z) => (x+z)%4 ? 0x257762 : 0x4ca486);
   return m;
 }
 
-function buildCat() {
-  const m = new VoxelModel();
-  m.box(-5, 0, -3, 4, 4, 3, 0xc47a3a, 0.04);
-  m.box(-2, 3, 2, 3, 7, 6, 0xd08a48, 0.03);
-  m.box(-3, 6, 3, -1, 8, 5, 0xc47a3a, 0.03);
-  m.box(1, 6, 3, 3, 8, 5, 0xc47a3a, 0.03);
-  m.set(-1, 5, 6, 0x1c140c, 0);
-  m.set(1, 5, 6, 0x1c140c, 0);
-  m.set(0, 4, 6, 0xf2c2a0, 0);
-  m.box(3, 1, -1, 8, 3, 1, 0xc47a3a, 0.04);
-  m.box(6, 3, -1, 8, 6, 1, 0xd08a48, 0.03);
-  return m;
+// The tabby rests on the chair cushion. The face pivots at the collar,
+// keeping the markings, ears and whiskers aligned as it looks around.
+export function porchCat() {
+  const body = new VoxelModel(), face = new VoxelModel(), tail = new VoxelModel();
+  const ginger = 0xf49642, cream = 0xffebc4, stripe = 0xb04f22;
+  body.box(-8, 0, -7, 8, 7, 5, (x,y,z) => z % 4 === 0 && y > 2 ? stripe : ginger);
+  body.box(-5, 1, 4, 5, 7, 8, cream);
+  body.box(-6, 6, -3, 6, 8, 8, 0x247269);
+  body.box(-1, 5, 8, 1, 7, 9, 0xffbe3a);
+  face.box(-7, 0, -5, 7, 10, 5, ginger);
+  face.box(-6, 10, -4, 6, 11, 4, ginger);
+  face.box(-4, 0, 4, 4, 4, 6, cream);
+  face.box(-1, 3, 6, 1, 4, 7, 0xa8443e);
+  for (const side of [-1, 1]) {
+    const x = side === -1 ? -6 : 2;
+    body.box(x, 0, 5, x+4, 3, 10, cream);
+    face.box(x, 4, 5, x+4, 8, 6, 0x76ae72);
+    face.box(x+1, 4, 6, x+3, 8, 7, 0x2c211f);
+    face.set(x+1, 7, 7, 0xfffefa);
+    face.box(x, 9, 4, x+2, 11, 5, stripe);
+    for (let i = 0; i < 5; i++) {
+      const left = side < 0 ? -7 : 2+i;
+      face.box(left, 10+i, -2, left+5-i, 11+i, 3, i < 3 ? 0xf88d74 : stripe);
+    }
+    for (const y of [1, 3]) face.box(side < 0 ? -9 : 4, y, 5, side < 0 ? -4 : 9, y+1, 6, cream);
+  }
+  face.box(-1, 8, 4, 1, 11, 6, stripe);
+  tail.box(-2, -10, -2, 2, 2, 2, (x,y) => y < -7 ? cream : y % 3 ? ginger : stripe);
+  tail.box(-2, -11, 0, 2, -8, 4, cream);
+  // The tail curls over the front edge of the seat.
+  body.box(6, 1, -4, 10, 5, 14, (x,y,z) => z % 4 ? ginger : stripe);
+  const root = toMesh(body, 1/32), head = toMesh(face, 1/32), tip = toMesh(tail, 1/32);
+  head.position.set(0, 8/32, 3/32);
+  root.add(head, tip);
+  tip.position.set(8/32, 3/32, 15/32);
+  function update(time) {
+    head.rotation.y = -0.18 + Math.sin(time * 0.91) * 0.25;
+    head.rotation.z = Math.sin(time * 0.7) * 0.06;
+    tip.rotation.z = Math.sin(time * 2.4) * 0.44;
+  }
+  return { root, update };
 }
 
 function buildPlanter() {
   const m = new VoxelModel();
-  m.box(-5, 0, -5, 5, 6, 5, 0xc2653a, 0.04);
-  m.box(-6, 6, -6, 6, 8, 6, 0xd2754a, 0.03);
-  m.box(-4, 7, -4, 4, 9, 4, 0x4b3424, 0.04);
-  m.box(-2, 8, -2, 2, 14, 2, 0x3f8a2a, 0.05);
-  m.set(-3, 11, 0, 0xf6f3ea, 0);
-  m.set(2, 12, 1, 0xf08ab0, 0);
-  m.set(0, 14, -1, 0xf5d547, 0);
+  for (let y = 0; y < 13; y++) {
+    const r = y >= 10 ? 8 : 5 + y*0.23;
+    for (let x = -8; x < 8; x++) for (let z = -8; z < 8; z++) {
+      const d = Math.hypot(x+0.5, z+0.5);
+      if (d >= r || (y === 12 && d < 6.6)) continue;
+      const motif = Math.abs((x+z+24)%6 - 3) === y-4;
+      const terracotta = y === 10 || y === 3 || y === 8 ? 0xffb35c : y === 12 ? 0xe67c45 : 0xbf5631;
+      m.set(x,y,z,y === 11 && d < 6.6 ? 0x58311f : motif ? 0xffebaa : terracotta);
+    }
+  }
   return m;
 }
 
 function buildMat() {
   const m = new VoxelModel();
-  m.box(-8, 0, -5, 8, 1, 5, (x, _y, z) => {
-    if (Math.abs(x) > 6 || Math.abs(z) > 3) return 0x6b4428;
-    return (x + z) & 1 ? 0x8d6844 : 0xc4a06a;
-  }, 0.02);
+  m.box(-20, 0, -10, 20, 1, 10, (x, _y, z) => {
+    const edge = Math.min(19.5-Math.abs(x+0.5), 9.5-Math.abs(z+0.5));
+    if (edge === 0 || edge === 3) return 0x662f25;
+    if (edge < 3) return (x+z)&1 ? 0xf6ad56 : 0xc76a36;
+    const diamond = Math.abs((x+25)%10-4.5) + Math.abs(z+0.5);
+    return diamond === 4 ? 0xffcf71 : diamond < 3 ? 0xe87535 : 0x276150;
+  }, 0.04);
+  for (let z = -9; z < 10; z+=2) for (const x of [-22, 20]) m.box(x,0,z,x+2,1,z+1,0xe2b061);
   return m;
 }
 
@@ -489,16 +534,51 @@ function buildPoster() {
   return m;
 }
 
+const SPOUT = { y: 17, z: 11 };
+
 function buildSpigot() {
   const m = new VoxelModel();
-  m.box(-3, 0, -3, 3, 6, 3, 0x6e5030, 0.04);
-  m.box(-2, 5, -2, 2, 16, 2, 0x9aa3a8, 0.02);
-  m.box(-3, 14, -3, 3, 17, 3, 0xc5ccd0, 0.02);
-  m.box(-1, 13, 2, 1, 16, 10, 0xd5dbe0, 0.02);
-  m.box(-1, 8, 8, 1, 14, 11, 0x3a8fd0, 0.02);
-  m.box(-4, 15, -7, 4, 18, -3, 0x2f6fbf, 0.02);
-  m.box(-1, 16, -3, 1, 17, -1, 0x8a9298, 0.02);
-  return m;
+  const brass = 0xe1a443, iron = 0x30484c, copper = 0xb76035;
+  // A flanged riser with a blue handwheel and a brass spray nozzle.
+  m.box(-4, 0, -4, 4, 2, 4, 0x766456);
+  m.box(-3, 2, -3, 3, 4, 3, iron);
+  for (const x of [-3, 2]) for (const z of [-3, 2]) m.set(x, 4, z, 0xeac786);
+  m.box(-2, 4, -2, 2, 19, 2, x => x === 1 ? 0xd77f42 : copper);
+  for (const y of [5, 12, 15]) m.box(-3, y, -3, 3, y+1, 3, brass);
+  m.box(-3, 15, -3, 3, 20, 3, iron);
+  m.box(-2, 20, -2, 2, 22, 2, brass);
+  m.box(-1, 22, -1, 1, 26, 1, iron);
+  for (let x = -5; x <= 5; x++) for (let z = -5; z <= 5; z++) {
+    const r = Math.hypot(x,z);
+    if (r > 5.5 || (r < 4 && x !== 0 && z !== 0)) continue;
+    m.set(x, 23, z, 0x195089);
+    m.set(x, 24, z, 0x429fda);
+  }
+  m.box(-1, 25, -1, 2, 26, 2, 0xffc44c);
+  m.box(-2, SPOUT.y-2, 3, 2, SPOUT.y+2, SPOUT.z, copper);
+  for (const z of [3, 7, 9]) m.box(-3, SPOUT.y-3, z, 3, SPOUT.y+3, z+1, brass);
+  m.box(-2, SPOUT.y-2, SPOUT.z-1, 2, SPOUT.y+2, SPOUT.z, iron);
+  m.box(-1, SPOUT.y-1, SPOUT.z-1, 1, SPOUT.y+1, SPOUT.z, 0x65bad8);
+  return m.build(1/S);
+}
+
+// The nozzle is modelled along local +Z. Transform its tip with the same
+// rotation used to face the bed so water always leaves the opening.
+export function placeSpigots(group, colliders, spigots) {
+  const geometry = buildSpigot();
+  spigots.forEach((tap, bed) => {
+    const toward = Math.sign(tap.x);
+    tap.x -= toward * 3.25;
+    tap.bed = bed;
+    const mesh = new THREE.Mesh(geometry, voxelMaterial);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.position.set(tap.x, 0, tap.z);
+    mesh.rotation.y = toward * Math.PI / 2;
+    mesh.updateMatrix();
+    tap.outlet = new THREE.Vector3(0, SPOUT.y/S, SPOUT.z/S).applyMatrix4(mesh.matrix);
+    group.add(mesh);
+    block(colliders, tap.x, tap.z, 0.22, 0.22);
+  });
 }
 
 function yardLight(group, lights, x, y, z) {
@@ -568,23 +648,16 @@ function dressYard(group, colliders, bulbs, night, spigots) {
     yardLight(group, night, x, 1.85, -13.55);
   }
 
-  const spigot = buildSpigot();
-  spigots.forEach((tap, bed) => {
-    const toward = tap.x > 0 ? 1 : -1;
-    const x = tap.x - toward * 3.25;
-    put(group, spigot, 1 / S, x, 0, tap.z, toward > 0 ? -Math.PI / 2 : Math.PI / 2);
-    block(colliders, x, tap.z, 0.22, 0.22);
-    tap.x = x;
-    tap.bed = bed;
-  });
+  placeSpigots(group, colliders, spigots);
 
   const chair = buildChair();
-  put(group, chair, 1 / S, 3.55, 0.78, -12.55);
+  const seat = put(group, chair, 1 / S, 3.55, 0.75, -12.55, -0.2);
+  const cat = porchCat();
+  cat.root.position.y = 10/S;
+  seat.add(cat.root);
   block(colliders, -3.55, -12.55, 0.38, 0.38);
   block(colliders, 3.55, -12.55, 0.38, 0.38);
-  put(group, buildCat(), 1 / S, -4.35, 0.78, -13.45, 0.4);
-  block(colliders, -4.35, -13.45, 0.28, 0.22);
-  put(group, buildMat(), 1 / S, 0, 0.78, -13.45, 0, voxelMaterial, false);
+  put(group, buildMat(), 1 / S, 0, 0.75, -12.95, 0, voxelMaterial, false);
   const planter = buildPlanter();
   put(group, planter, 1 / S, -6.55, 0, -12.85);
   put(group, planter, 1 / S, 6.55, 0, -12.85);
@@ -619,7 +692,7 @@ function dressYard(group, colliders, bulbs, night, spigots) {
     flowers.set(x, 1, z, 0x4a9a30, 0.04);
     flowers.set(x, 2, z, blooms[Math.abs(x + z) % blooms.length], 0.02);
   };
-  for (let z = -8.2; z <= 12.2; z += 0.85) {
+  for (let z = -7.1; z <= 12.2; z += 0.85) {
     plant(-1.75, z);
     plant(1.75, z);
   }
@@ -629,6 +702,7 @@ function dressYard(group, colliders, bulbs, night, spigots) {
   }
   const border = put(group, flowers, 1 / 8, 0, 0, 0, 0, voxelMaterial, false);
   function update(time, season, wet) {
+    cat.update(time);
     border.visible = season !== 'winter';
     coals.visible = !wet;
     flames.update(time, wet);
