@@ -479,10 +479,25 @@ function buildHose() {
 
 function buildCan() {
   const m = new VoxelModel();
-  m.box(-4, 0, -3, 4, 6, 4, 0x3d8f6a, 0.03);
-  m.box(-2, 6, -2, 2, 8, 2, 0x2f7f4a, 0.02);
-  m.box(3, 3, 0, 9, 5, 2, 0x2f7f4a, 0.02);
-  m.box(-7, 4, -1, -3, 8, 1, 0x245c36, 0.02);
+  const rim = 0xf5ad4c, enamel = 0x258478;
+  for (let y=0; y<10; y++) {
+    for (let x=-6; x<6; x++) for (let z=-5; z<5; z++) {
+      const r = Math.hypot((x+0.5)*0.82,z+0.5);
+      if (r > 5 || (y > 0 && r < 3.8)) continue;
+      m.set(x,y,z,y===0 || y===9 ? rim : enamel);
+    }
+  }
+  for (let i=0; i<10; i++) {
+    const y = 2+Math.round(i*0.85);
+    m.box(4+i,y,-1,6+i,y+3,1,enamel);
+    const arc = Math.round(Math.sin(i*Math.PI/9)*5);
+    m.box(-5+i,9+arc,-1,-4+i,11+arc,1,0x214f43);
+  }
+  m.box(13,10,-2,16,14,2,rim);
+  for (const z of [-2,0]) for (const y of [10,12]) m.set(15,y,z,0x735231);
+  m.box(-10,2,-1,-5,4,1,enamel);
+  m.box(-10,7,-1,-5,9,1,enamel);
+  m.box(-10,3,-1,-8,8,1,enamel);
   return m;
 }
 
@@ -680,7 +695,7 @@ function dressYard(group, colliders, bulbs, night, spigots) {
   block(colliders, -8.7, 9.35, 0.42, 0.42);
   put(group, buildMailbox(), 1 / S, 4.85, 0, 12.15);
   block(colliders, 4.85, 12.15, 0.32, 0.28);
-  put(group, buildCan(), 1 / S, 10.85, 0, -5.35, 0.6);
+  put(group, buildCan(), 1 / S, 10.85, 0, -5.35, -0.92);
   block(colliders, 10.85, -5.35, 0.28, 0.24);
 
   const flowers = new VoxelModel();
@@ -911,7 +926,7 @@ function makeHalos(group, bulbs, lights, fire) {
   });
   halos.add(pools);
   group.add(halos);
-  return (glow, time) => {
+  const updateHalos = (glow, time) => {
     const pulse = 0.9 + Math.sin(time * 8.3)*0.1;
     warmth.material.opacity = (0.16 + 0.55*glow) * pulse;
     haze.material.opacity = (0.25 + 0.4*glow) * pulse;
@@ -920,6 +935,7 @@ function makeHalos(group, bulbs, lights, fire) {
     amber.opacity = glow * 0.78;
     ice.opacity = glow * 0.55;
   };
+  return { updateHalos, lanternHalo: amber, lanternPool: poolMat };
 }
 
 export function attachDressing(group, colliders, estate, spigots, canopy) {
@@ -943,6 +959,6 @@ export function attachDressing(group, colliders, estate, spigots, canopy) {
   dressWarehouse(group, colliders, estate.warehouse, fans);
   dressShed(group, fans);
   dressGreenhouse(group, canopy);
-  const updateHalos = makeHalos(group, bulbs, night, yard.fire);
-  return { lamps, fans, bulbs, night, spigots, updateHalos, updateYard: yard.update };
+  const { updateHalos, lanternHalo, lanternPool } = makeHalos(group, bulbs, night, yard.fire);
+  return { lamps, fans, bulbs, night, spigots, updateHalos, lanternHalo, lanternPool, updateYard: yard.update };
 }

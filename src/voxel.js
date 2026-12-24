@@ -143,7 +143,12 @@ export class VoxelModel {
     return this.v.size;
   }
 
-  build(vs, origin = [0, 0, 0], entries = this.v) {
+  // Opt in only when the entire lower surface sits on solid ground.
+  buildGrounded(vs) {
+    return this.build(vs, [0, 0, 0], this.v, 0);
+  }
+
+  build(vs, origin = [0, 0, 0], entries = this.v, floor = null) {
     const pos = [];
     const nor = [];
     const col = [];
@@ -160,7 +165,7 @@ export class VoxelModel {
       for (let fi = 0; fi < 6; fi++) {
         const f = FACES[fi];
         const [nx, ny, nz] = f.n;
-        if (has(x + nx, y + ny, z + nz)) continue;
+        if ((y === floor && ny === -1) || has(x + nx, y + ny, z + nz)) continue;
         const [t1x, t1y, t1z] = f.t1;
         const [t2x, t2y, t2z] = f.t2;
         const ox = nx > 0 ? 1 : 0;

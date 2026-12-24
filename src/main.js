@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tintSoil } from './garden.js';
 import { renderScale } from './display.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import '@fontsource/press-start-2p';
@@ -1004,13 +1005,7 @@ function updatePlants(dt, time) {
       }
       presentPlant(mesh, d, i, time, dt, s);
     }
-    d.waterVis += (Math.min(1, d.water * 3) - d.waterVis) * Math.min(1, dt * 4);
-    if (d.state === 'empty') s.patchMat.color.setRGB(1, 1, 1);
-    else if (d.water <= 0) s.patchMat.color.setHex(0xd7b07a);
-    else {
-      const t = d.waterVis;
-      s.patchMat.color.setRGB(1 - 0.62 * t, 1 - 0.48 * t, 1 - 0.22 * t);
-    }
+    d.waterVis = tintSoil(s.patchMat.color, d.state, d.water, d.waterVis, dt);
   });
   if (!world.warehouse.owned) return;
   whData.forEach((d, i) => {
@@ -3556,11 +3551,11 @@ function updateDay(dt, time) {
   const fx = weatherEffect(weather);
   weatherLayer.update(time, fx);
   insectsActive = calendar.id !== 'winter' && fx.type === 'none';
-  world.updateLandscape(time, calendar.id, !!weather.rain);
   const t = dayClock % 1;
   const elev = Math.sin(t * Math.PI * 2);
   const az = t * Math.PI * 2 + Math.PI;
   const night = nightIntensity(t);
+  world.updateLandscape(time, calendar.id, !!weather.rain, night);
   const rising = Math.cos(t * Math.PI * 2) > 0;
   const warm = Math.max(0, 1 - Math.abs(elev) / 0.4) * (1 - night);
   // A low, cool moon keeps silhouettes and shadows legible after sunset.
@@ -4276,6 +4271,7 @@ function applyPlot(d, mesh, snap) {
   d.stage = Math.max(0, Math.min(4, snap.stage | 0));
   d.prog = Number(snap.prog) || 0;
   d.water = Number(snap.water) || 0;
+  if ('waterVis' in d) d.waterVis = growing ? THREE.MathUtils.clamp(d.water, 0, 1) : 0;
   d.stress = Number(snap.stress) || 0;
   d.age = Number(snap.age) || 0;
   d.ripe = Number(snap.ripe) || 0;

@@ -3,12 +3,15 @@ import { mulberry, mix, shade } from './voxel.js';
 
 // Collect flowers into a single coloured mesh. Each folded blade is shaded
 // along the vein, with a gentle bend at the tip.
-export function gardenFlowers(spots) {
+export function gardenFlowers(spots, tufts = [], rain = { value: 0 }) {
   const positions = [], colors = [], indices = [];
+  const bases = [];
+  let baseHeight = 0;
   const color = new THREE.Color();
   const random = mulberry(87634);
   function vertex(x, y, z, tint) {
     positions.push(x, y, z);
+    bases.push(baseHeight);
     color.setHex(tint);
     colors.push(color.r, color.g, color.b);
   }
@@ -25,6 +28,7 @@ export function gardenFlowers(spots) {
     indices.push(a,a+1,a+2, a,a+2,a+3, a+1,a+4,a+2, a+2,a+4,a+3);
   }
   for (const { x, y, z, tint, size } of spots) {
+    baseHeight = y;
     const angle = random() * 6.28;
     const height = size * (1.7 + random() * 1.6);
     const petals = random() > 0.48 ? 8 : 5;
@@ -54,13 +58,53 @@ export function gardenFlowers(spots) {
       indices.push(hub, hub + i + 1, hub + (i + 1) % 6 + 1);
     }
   }
+  // Add grass after the flower pass to preserve the deterministic petal layout.
+  baseHeight = 0;
+  for (const { x, z, size } of tufts) {
+    const spin = random()*Math.PI;
+    for (let i=0; i<5; i++) {
+      const length = size * (0.45 + random()*0.62);
+      blade(x,0,z,spin + i*2.4,length*0.67,0.032,length,0.056,
+        0x254f34, i%2 ? 0x95bf49 : 0x5a953e);
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('rootHeight', new THREE.Float32BufferAttribute(bases, 1));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true }));
+  // Bend around each root, including the elevated porch flower pots.
+  const windTime = { value: 0 };
+  mesh.userData.windTime = windTime;
+  mesh.material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, { windTime, gardenRain: rain });
+    shader.vertexShader = 'uniform float windTime, gardenRain;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', `
+        #include <begin_vertex>
+        float height = max(0.0, position.y - rootHeight);
+        float gust = sin(windTime*1.7 + position.z*0.85 + position.x*0.38);
+        transformed.x += (0.08 + 0.12*gardenRain) * gust * height;
+        transformed.z += 0.035 * cos(windTime + position.x) * height;
+      `);
+    shader.vertexShader = 'attribute float rootHeight;\n' + shader.vertexShader;
+  };
   mesh.receiveShadow = true;
   return mesh;
+}
+
+// Return the interpolated moisture for the next frame. The material changes
+// independently of the saved water level and the gameplay growth clock.
+export function tintSoil(color, state, water, previous, dt) {
+  if (state === 'empty') {
+    color.setRGB(1,1,1);
+    return 0;
+  }
+  const target = THREE.MathUtils.clamp(water, 0, 1);
+  const current = THREE.MathUtils.lerp(previous, target, Math.min(1, dt * 5));
+  const t = Math.sqrt(current);
+  color.setRGB(1.92 - 1.69*t, 1.68 - 1.34*t, 1.12 - 0.63*t);
+  return current;
 }

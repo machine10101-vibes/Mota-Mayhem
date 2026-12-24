@@ -68,7 +68,7 @@ function inRect(x, z, r, pad = 0) {
   return x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
 }
 
-function buildGround(flowers) {
+function buildGround(flowers, tufts) {
   const m = new VoxelModel();
   const bedRects = BEDS.map((b) => ({ x0: b.x - BED_SIZE.w / 2, x1: b.x + BED_SIZE.w / 2, z0: b.z - BED_SIZE.d / 2, z1: b.z + BED_SIZE.d / 2 }));
   const flowerCols = [0xf6f3ea, 0xf5d547, 0xf08ab0, 0xb48be8, 0xff7f5f, 0x8fc8f2];
@@ -93,6 +93,18 @@ function buildGround(flowers) {
           const tint = seam === 0 ? 0x594a39 : seam === 1 ? 0xe9ad68 : seam === 5 ? 0x874833 : 0xb66b47;
           m.set(vx, 0, vz, tint, 0.03);
           m.set(vx, -1, vz, 0x624938, 0.04);
+          continue;
+        }
+        // Repeat the brass rosette at the six-unit spacing of the beds.
+        const u = Math.abs(vx+0.5);
+        const v = Math.abs(wz - (2.5 + 6*Math.round((wz-2.5)/6))) * G;
+        if (onPath && u+v <= 9) {
+          const d = u+v;
+          const petal = Math.min(u,v) < 1 || Math.abs(u-v) < 1;
+          const tile = d === 9 ? 0x70462d : d === 8 || d < 2 ? 0xf1b55e :
+            d === 7 ? 0x24473e : petal ? 0xffdfa2 : 0x357166;
+          m.set(vx, -1, vz, 0x544438);
+          m.set(vx, 0, vz, tile, 0.035);
           continue;
         }
         const s = stonePave(vx, vz);
@@ -127,16 +139,13 @@ function buildGround(flowers) {
       const h = hash3(vx, 2, vz, 8);
       const edge = Math.min(YARD.x - Math.abs(wx), YARD.z - Math.abs(wz));
       const nearPath = Math.abs(wx) < pathHalf + 0.5 && wz > -9.8;
-      if (h > 0.956 - (edge < 2.5 ? 0.028 : 0)) {
-        const tall = hash3(vx, 3, vz, 9) > 0.78;
-        const tc = pick([0x58a032, 0x7bc44c, 0x4e8f2c, 0x8ed15a], vx, 0, vz, 6);
-        m.set(vx, 0, vz, tc, 0.05);
-        if (tall) {
-          m.set(vx, 1, vz, shade(tc, 1.18), 0.04);
-          if (hash3(vx, 6, vz, 10) > 0.45) m.set(vx + (hash3(vx, 7, vz, 11) > 0.5 ? 1 : -1), 0, vz, shade(tc, 0.9), 0.04);
-        }
+      if (wx < -13.4 && (Math.abs(wz - 6.5) < 2.96 || wz < -5.9)) continue;
+      if ((Math.abs(wx-16.5) < 1.73 && Math.abs(wz-11) < 1.49) ||
+          (Math.abs(wx+11.5) < 0.68 && Math.abs(wz-9.5) < 0.65) ||
+          (Math.abs(wx-12) < 0.85 && Math.abs(wz+6.2) < 0.85)) continue;
+      if (h > 0.954 - (edge < 2.5 ? 0.036 : 0)) {
+        if (edge > 0.2 && !nearPath) tufts.push({ x: wx, z: wz, size: 0.12 + hash3(vx,3,vz,9)*0.2 });
       } else if (h < 0.012 + (edge < 3 ? 0.024 : 0) && !nearPath && edge > 0.6) {
-        if (wx < -13.4 && (Math.abs(wz - 6.5) < 2.96 || wz < -5.9)) continue;
         const tint = pick(flowerCols, Math.floor(vx / 9), 0, Math.floor(vz / 9), 14);
         flowers.push({ x: wx, y: 0, z: wz, tint, size: 0.088 + hash3(vx, 5, vz, 15) * 0.09 });
       }
@@ -159,8 +168,6 @@ function buildGround(flowers) {
         tint: [0xff7150, 0xffce54, 0xffebe1, 0xe84371][i%4], size: 0.27 - r*0.38 });
     }
   }
-  // Remove generated tufts inside the paved courtyard, including overhanging petals.
-  m.delBox(-155, 0, 31, -109, 5, 73);
 
   return m;
 }
@@ -613,58 +620,82 @@ function buildHouse() {
 
 /* -------------------------------------------------------------------- beds */
 
-function buildBed() {
+export function buildBed() {
   const m = new VoxelModel();
-  const W = 90;
-  const D = 78;
-  const x0 = -W / 2;
-  const z0 = -D / 2;
-  m.box(x0 + 3, 0, z0 + 3, x0 + W - 3, 7, z0 + D - 3, (x, y, z) => pick([0x4b3424, 0x3f2c1f, 0x56402c], x, y, z, 101), 0.06);
-  for (let x = x0 + 3; x < x0 + W - 3; x++) for (let z = z0 + 3; z < z0 + D - 3; z++) if (hash3(x, 9, z, 102) > 0.93) m.set(x, 6, z, 0x6b5238, 0.08);
-  // Drip lines run between plots, with brass couplings at the header.
-  for (const x of [-36, 35]) {
-    m.box(x, 7, -35, x + 2, 8, 36, 0x354549, 0.02);
-    for (const z of [-19, 19]) {
-      m.box(x - 1, 7, z - 1, x + 3, 9, z + 2, 0xcf9752, 0.03);
-      m.box(Math.min(x, x * 0.82), 7, z, Math.max(x, x * 0.82) + 1, 8, z + 1, 0x385861);
+  const iron = 0x254743, brass = 0xd5984e;
+  // Shallow furrows, flakes of bark and a loose straw collar at each plot.
+  m.box(-42, 0, -36, 42, 7, 36, (x,y,z) => {
+    const row = Math.cos(z*1.2 + Math.sin(x*0.25)*0.5);
+    return shade(0x503423, 0.94 + row*0.14 + hash3(x,1,z,101)*0.18);
+  });
+  for (let x=-41; x<42; x++) for (let z=-35; z<36; z++) {
+    const r = Math.hypot(Math.abs(x+0.5)-22.4, Math.abs(z+0.5)-19.2);
+    const grain = hash3(x,0,z,16);
+    if (r < 11 || Math.abs(x) > 37) continue;
+    if (r < 14.8 && grain > 0.57) {
+      m.set(x, 7, z, pick([0xc68a48,0x86572f,0xdda75b,0xad6b35],x,1,z,18));
+    } else if (grain > 0.97) {
+      m.box(x,7,z,x+2,8,z+1,grain > 0.991 ? 0x946039 : 0x6c482d);
     }
   }
-  const plank = (xa, za, xb, zb) => {
-    m.box(xa, 0, za, xb, 8, zb, (x, y, z) => {
-      const p = y < 4 ? 0 : 1;
-      const tone = 0.92 + hash3(Math.floor(x / 10), p, Math.floor(z / 10), 103) * 0.18;
-      const seam = y === 3 || y === 4;
-      return shade(0xa87444, seam ? 0.7 : tone * (x % 3 === 0 && z % 3 === 0 ? 0.96 : 1));
-    }, 0.035);
+  // Paired supply rails and four inward facing emitters.
+  for (const side of [-1,1]) {
+    const x = side*36;
+    m.box(x-1,7,-35,x+1,9,35,iron);
+    for (const z of [-19,19]) {
+      m.box(x-2,7,z-2,x+2,10,z+2,brass);
+      m.box(x-1,10,z-1,x+1,11,z+1,0x55acb1);
+      m.box(Math.min(x,side*32),8,z-1,Math.max(x,side*32),10,z+1,iron);
+    }
+    for (const z of [-34,0,34]) m.box(x-2,7,z-1,x+2,10,z+1,brass);
+  }
+  m.box(-35,7,-35,35,9,-33,iron);
+  // Cedar boards have darker joints, a painted sill and metal straps.
+  const plank = (xa,za,xb,zb) => {
+    const alongX = xb-xa > zb-za;
+    m.box(xa,0,za,xb,10,zb,(x,y,z) => {
+      const u = alongX ? x : z;
+      const v = alongX ? z : x;
+      if (y < 2 || y === 8) return iron;
+      if (y === 4) return 0x643622;
+      if (y === 9) return Math.abs(v+0.5) === (alongX ? 36.5 : 42.5) ? 0xf1b760 : 0xc0783c;
+      return shade(0xa95931, 0.9 + hash3(u >> 3,y,v,103)*0.25);
+    },0.025);
   };
-  plank(x0, z0, x0 + W, z0 + 3);
-  plank(x0, z0 + D - 3, x0 + W, z0 + D);
-  plank(x0, z0 + 3, x0 + 3, z0 + D - 3);
-  plank(x0 + W - 3, z0 + 3, x0 + W, z0 + D - 3);
-  for (const [px, pz] of [
-    [x0 - 1, z0 - 1],
-    [x0 + W - 3, z0 - 1],
-    [x0 - 1, z0 + D - 3],
-    [x0 + W - 3, z0 + D - 3],
-  ]) {
-    m.box(px, 0, pz, px + 4, 11, pz + 4, 0x8a5a30, 0.04);
-    m.box(px - 1, 9, pz - 1, px + 5, 11, pz + 5, 0x46525b, 0.025);
-    m.box(px - 1, 11, pz - 1, px + 5, 12, pz + 5, 0xe7b678, 0.04);
-    m.box(px + 1, 12, pz + 1, px + 3, 13, pz + 3, 0xa7b5bb, 0.01);
+  for (const z of [-39,36]) plank(-45,z,45,z+3);
+  for (const x of [-45,42]) plank(x,-36,x+3,36);
+  for (const side of [-1,1]) {
+    for (const u of [-21,21]) {
+      const z = side*38, x = side*44;
+      m.box(u-2,0,z-2,u+2,11,z+2,iron);
+      m.box(x-2,0,u-2,x+2,11,u+2,iron);
+      m.box(u-1,11,z-1,u+1,12,z+1,brass);
+      m.box(x-1,11,u-1,x+1,12,u+1,brass);
+    }
+    for (const x of [-43,43]) {
+      const z = side*37;
+      m.box(x-3,0,z-3,x+3,12,z+3,iron);
+      for (const y of [2,10]) m.box(x-3,y,z-3,x+3,y+1,z+3,brass);
+      m.box(x-4,12,z-4,x+4,13,z+4,0x183834);
+      m.box(x-3,13,z-3,x+3,14,z+3,0xe9b763);
+      m.box(x-2,14,z-2,x+2,15,z+2,0x317a70);
+      m.box(x-1,15,z-1,x+1,16,z+1,0xffcc72);
+    }
   }
   return m;
 }
 
-function buildSoilPatch() {
+export function buildSoilPatch() {
   const m = new VoxelModel();
-  const r = 14;
-  for (let x = -r; x <= r; x++)
-    for (let z = -r; z <= r; z++) {
-      const d = Math.hypot(x + 0.5, z + 0.5);
-      if (d > r) continue;
-      const h = Math.max(1, Math.round(3.5 - 2.8 * d / r + hash3(x, 0, z, 14) * 1.15));
-      for (let y = 0; y < h; y++) m.set(x, y, z, pick([0x6e5238, 0x624830, 0x7a5c40], x, y, z, 111), 0.1);
-    }
+  for (let x=-14; x<14; x++) for (let z=-14; z<14; z++) {
+    const d = Math.hypot(x+0.5,z+0.5);
+    if (d > 13.2 + hash3(x,0,z,10)*0.8) continue;
+    const grain = hash3(x,0,z,14);
+    // A shallow planting hollow keeps even the first sprout above the soil.
+    const h = d < 2.7 ? 2 : Math.max(1,Math.round(3.2 - 2.5*d/14 + grain));
+    const tone = grain > 0.97 ? 0xc29e73 : grain < 0.08 ? 0x422a20 : 0x835639;
+    m.box(x,0,z,x+1,h,z+1,shade(tone, d < 2.7 ? 0.56 : 0.9 + grain*0.22));
+  }
   return m;
 }
 
@@ -967,42 +998,98 @@ function buildPicnic() {
   return m;
 }
 
-function buildBarrel() {
+export function buildBarrel() {
   const m = new VoxelModel();
-  const H = 26;
-  for (let y = 0; y < H; y++) {
-    const bulge = Math.sin((y / H) * Math.PI) * 1.4;
-    const r = 9 + bulge;
-    for (let x = -12; x <= 12; x++)
-      for (let z = -12; z <= 12; z++) {
-        const d = Math.hypot(x + 0.5, z + 0.5);
-        if (d > r) continue;
-        const ang = Math.atan2(z, x);
-        const stave = Math.floor((ang + Math.PI) / (Math.PI / 6));
-        const hoop = y === 3 || y === 4 || y === 13 || y === 14 || y === 22 || y === 23;
-        if (y === H - 2 && d < r - 1.5) m.set(x, y, z, hash3(x, y, z, 5) > 0.8 ? 0x9ad0ec : 0x5f9fcc, 0.03);
-        else if (y >= H - 2 && d < r - 1.5) continue;
-        else if (d > r - 1.2 || y === 0) m.set(x, y, z, hoop ? 0x6e7276 : pick([0x8a5a30, 0x7a4f2a, 0x946236], stave, 0, 0, 151), 0.04);
-      }
+  const dark = 0x294341, brass = 0xe4a953;
+  for (let y=0; y<28; y++) {
+    const hoop = [2,3,12,13,22,23,27].includes(y);
+    const radius = 9.4 + Math.sin(y*Math.PI/28)*1.15 + (hoop ? 0.7 : 0);
+    for (let x=-12; x<12; x++) for (let z=-12; z<12; z++) {
+      const d = Math.hypot(x+0.5,z+0.5);
+      if (d > radius || (y > 0 && d < radius-2.1)) continue;
+      const angle = Math.atan2(z+0.5,x+0.5);
+      const stave = Math.floor(angle*9/Math.PI);
+      const wood = shade(0x985329,0.76 + hash3(stave,0,1)*0.55);
+      const rivet = y%10===3 && Math.abs(Math.cos(6*angle)) < 0.24;
+      m.set(x,y,z,hoop ? (rivet || y===27 ? brass : dark) : wood,0.04);
+    }
   }
+  // Brass tap with a cross handle on the garden side.
+  m.box(-3,6,9,3,11,12,dark);
+  m.box(-2,7,12,2,10,17,brass);
+  m.box(-1,5,15,1,8,17,brass);
+  m.box(-1,10,12,1,13,14,0x966341);
+  m.box(-4,12,12,4,14,14,0x338482);
+  m.box(-1,14,12,1,15,14,brass);
   return m;
 }
 
-function buildCompost() {
+// The surface uses local coordinates so the rain rings stay in the barrel
+// when the view moves. The material shares the landscape rain uniform.
+export function barrelSurface(rain) {
+  const clock = { value: 0 };
+  const material = new THREE.MeshPhongMaterial({color:0x409ca5, shininess:34, specular:0x499a9f});
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, { poolTime:clock, drops:rain });
+    shader.vertexShader = 'varying vec2 pool;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n pool = uv * 2.0 - 1.0;');
+    shader.fragmentShader = `
+      varying vec2 pool;
+      uniform float poolTime, drops;
+      float ring(vec2 p, float offset) {
+        float t = fract(poolTime * 1.3 + offset);
+        float front = abs(length(p) - t * 0.78);
+        return (1.0 - smoothstep(0.009, 0.044, front)) * (1.0 - t);
+      }
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      float wave = sin(pool.y*26.0 + sin(pool.x*7.0 + poolTime) + poolTime*1.3);
+      float light = smoothstep(0.81,1.0,wave)*smoothstep(0.15,0.8,sin(pool.x*8.0 + wave));
+      float circles = ring(pool-vec2(0.24,0.33),0.0) + ring(pool+vec2(0.47,0.16),0.36)
+                    + ring(pool-vec2(0.36,-0.35),0.67);
+      diffuseColor.rgb *= 1.0 - smoothstep(0.58,1.0,length(pool)) * 0.74;
+      diffuseColor.rgb += vec3(0.52,0.83,0.91) * (0.33*light + circles*drops);
+    `);
+  };
+  const surface = new THREE.Mesh(new THREE.CircleGeometry(8.8/16,32),material);
+  surface.rotation.x = -Math.PI/2;
+  surface.position.y = 25.25/16;
+  surface.receiveShadow = true;
+  return { surface, clock };
+}
+
+export function buildCompost() {
   const m = new VoxelModel();
-  const slat = (x, y, z) => (y % 5 === 4 ? 0x5d4026 : pick([0x9a6a3c, 0x8a5e36, 0xa4743f], x >> 3, y, z >> 3, 161));
-  m.box(-24, 0, -20, 24, 26, -17, slat, 0.04);
-  m.box(-24, 0, -20, -21, 26, 20, slat, 0.04);
-  m.box(21, 0, -20, 24, 26, 20, slat, 0.04);
-  m.box(-24, 0, 17, -21, 26, 20, 0x6e4a2a, 0.04);
-  m.box(21, 0, 17, 24, 26, 20, 0x6e4a2a, 0.04);
-  for (let x = -20; x < 20; x++)
-    for (let z = -16; z < 18; z++) {
-      const d = Math.hypot(x / 20, (z - 1) / 17);
-      if (d > 1) continue;
-      const h = Math.round(6 + (1 - d) * 14 + hash3(x, 0, z, 162) * 2);
-      for (let y = 0; y < h; y++) m.set(x, y, z, hash3(x, y, z, 163) > 0.9 ? pick([0x7bb04a, 0xd9c36a, 0xb04a3a], x, y, z, 164) : pick([0x2e2118, 0x3a2a1c, 0x4a3524], x, y, z, 165), 0.06);
+  const iron = 0x27554c, gold = 0xde9e4b;
+  // Air gaps between the boards and a half-height removable front.
+  for (let y=0; y<25; y+=5) {
+    const plank = (x,h,z) => shade(0x995635, 0.86 + hash3(x>>4,y,z>>4)*0.32);
+    m.box(-23,y,-20,23,y+4,-18,plank);
+    if (y<10) m.box(-23,y,18,23,y+4,20,plank);
+    for (const x of [-24,22]) m.box(x,y,-20,x+2,y+4,20,plank);
+  }
+  for (const x of [-22,22]) for (const z of [-18,18]) {
+    m.box(x-2,0,z-2,x+2,26,z+2,iron);
+    m.box(x-2,23,z-2,x+2,24,z+2,gold);
+    m.box(x-2,26,z-2,x+2,27,z+2,0xd6a15a);
+    for (let y=2; y<24; y+=5) m.set(x,y,z+Math.sign(z)*2,gold);
+  }
+  for (let x=-21; x<21; x++) for (let z=-17; z<18; z++) {
+    const d = Math.hypot((x+0.5)/22,(z+1)/20);
+    const h = Math.round(5 + Math.max(0,1-d)*16 + hash3(x,1,z)*3);
+    m.box(x,0,z,x+1,h,z+1,pick([0x533527,0x3a251b,0x694227],x,1,z,14));
+    if (hash3(x,2,z)<0.1) {
+      const leaf = pick([0x88a044,0xc69b44,0xcb632d,0x9e4930],x,h,z,16);
+      m.box(x,h,z,x+3,h+1,z+1,leaf);
+      m.set(x+1,h+1,z+1,shade(leaf,1.16));
     }
+  }
+  // Garden fork planted in the heap, with a D handle and steel tines.
+  for (const x of [-16,-14,-12,-10]) line3(m,x,9,-5,x,18,-7,0x7b9093);
+  m.box(-16,18,-8,-9,20,-6,0x485760);
+  line3(m,-14,19,-8,-14,36,-13,0xd09a56,2);
+  for (const side of [-1,1]) line3(m,-14,35,-13,-14+side*3,40,-14,iron,2);
+  m.box(-17,40,-14,-9,42,-12,gold);
   return m;
 }
 
@@ -1100,23 +1187,59 @@ function outdoorFlowers(group) {
   }
 }
 
-function buildGnome() {
-  const m = new VoxelModel();
-  m.box(-4, 0, -3, -1, 3, 4, 0x3a2a1c, 0.03);
-  m.box(1, 0, -3, 4, 3, 4, 0x3a2a1c, 0.03);
-  m.box(-4, 3, -3, 4, 11, 3, (x, y, z) => pick([0x3a6fb5, 0x3f78c0], x, y, z, 191), 0.04);
-  m.box(-3, 6, 3, 3, 11, 5, 0xf4f0e6, 0.03);
-  m.box(-2, 4, 3, 2, 6, 5, 0xe8e4da, 0.03);
-  m.box(-3, 3, 3, 3, 4, 4, 0x2a2a2a, 0.02);
-  m.box(-1, 8, 5, 1, 10, 7, 0xe8a76b, 0.03);
-  m.box(-5, 6, -1, -4, 10, 1, 0x3a6fb5, 0.03);
-  m.box(4, 6, -1, 5, 10, 1, 0x3a6fb5, 0.03);
-  m.box(-3, 11, -3, 3, 13, 3, 0xe8a76b, 0.02);
-  for (let y = 0; y < 14; y++) {
-    const r = Math.max(0, 4.5 - y * 0.33);
-    for (let x = -5; x <= 5; x++) for (let z = -5; z <= 5; z++) if (Math.hypot(x + 0.5, z + 0.5) < r + 0.5) m.set(x, 13 + y, z, (x + y) % 5 === 0 ? 0xd94a3a : 0xc43a2e, 0.04);
+// A small glazed garden keeper. The lantern glass is separate so its
+// colour can follow dusk without adding another point light.
+export function buildGnome() {
+  const m = new VoxelModel(), glass = new VoxelModel();
+  const teal = 0x226875, brass = 0xf1ac45, skin = 0xf0aa7b;
+  const ivory = 0xffefcb, leather = 0x542f26, dark = 0x28363d;
+  // Boots, tunic, belt and sleeves.
+  for (const side of [-1,1]) {
+    const x = side*4;
+    m.box(x-3,0,-4,x+3,4,7,leather);
+    m.box(x-3,0,-4,x+3,1,7,0x281d24);
+    m.box(x-1,3,6,x+1,4,7,brass);
+    m.box(side*8-2,10,-2,side*8+2,16,3,teal);
+    m.box(side*8-2,10,2,side*8+2,14,5,brass);
+    m.box(side*8-1,10,5,side*8+2,14,8,skin);
   }
-  return m;
+  m.box(-7,4,-5,7,17,5,teal);
+  m.box(-7,4,-5,7,5,6,0x58ad98);
+  m.box(-7,7,-5,7,9,6,leather);
+  m.box(-2,7,6,2,9,7,brass);
+  // Tapered beard, turned-up moustache and rosy cheeks.
+  m.box(-6,15,-5,6,24,6,skin);
+  for (let x=-7; x<7; x++) {
+    const edge = Math.abs(x+0.5);
+    const bottom = 8 + Math.round(edge*0.8) + (x&1);
+    m.box(x,bottom,4,x+1,17,8,edge>5 || x%3===0 ? 0xcbd3d6 : 0xf5ecdc);
+    m.box(x,15,8,x+1,17+Math.floor(edge/4),10,ivory);
+  }
+  for (const x of [-5,2]) {
+    m.box(x,18,6,x+3,21,7,0x402831);
+    m.set(x+1,20,7,0xfffaf3);
+    m.box(x-1,21,6,x+4,22,8,ivory);
+    m.box(x,17,6,x+3,18,7,0xe77260);
+  }
+  m.box(-2,16,7,2,19,11,0xff9664);
+  // Bent red cap with a gold pin and a stitched band.
+  for (let h=0; h<=18; h++) {
+    const radius = 8.6 - h*0.41, shift = Math.floor(h*h*0.031);
+    const tint = h===2 ? 0xffa03f : h<2 ? 0x921f30 : h%5===0 ? 0xc63935 : 0xe34c37;
+    for (let x=-9; x<9; x++) for (let z=-9; z<9; z++) {
+      if (Math.hypot(x+0.5,z+0.5) <= radius) m.set(x+shift,22+h,z,tint,0.04);
+    }
+  }
+  m.box(9,38,-2,13,42,2,brass);
+  m.box(-6,23,6,-3,26,9,brass);
+  m.set(-5,24,9,0x38867b);
+  // A handle through the left hand suspends the lamp above the ground.
+  m.box(-12,12,6,-8,13,8,leather);
+  m.box(-13,10,6,-11,13,8,leather);
+  for (const y of [3,9]) m.box(-15,y,4,-9,y+1,10,dark);
+  for (const x of [-15,-10]) for (const z of [4,9]) m.box(x,4,z,x+1,9,z+1,brass);
+  glass.box(-14,4,5,-10,9,9,0xffda76,0);
+  return { figure:m, glass };
 }
 
 const FONT = {
@@ -1264,8 +1387,9 @@ export function buildWorld() {
 
   const flowers = [];
   const palette = seasonalLandscape();
-  const ground = buildGround(flowers);
-  const meadow = gardenFlowers(flowers);
+  const tufts = [];
+  const ground = buildGround(flowers, tufts);
+  const meadow = gardenFlowers(flowers, tufts, palette.rain);
   group.add(meadow);
   placeChunked(group, ground, 1 / G, false, 64, palette.land);
 
@@ -1284,7 +1408,7 @@ export function buildWorld() {
     [-9, 13, 1.2, 0xf6f3ea],
     [9.5, 13, 1.3, 0xf08ab0],
     [-17, 12.5, 1.5, 0xf5d547],
-    [17.5, 12.5, 1.4, 0xf6f3ea],
+    [18.6, 13.1, 0.85, 0xf6f3ea],
   ];
   for (const [x, z, r, c] of bushSpots) bush(bushes, Math.round(x * G), Math.round(z * G), Math.round(r * G), c);
   bushes.delBox(13*G, 0, -12*G, 19*G, 32, -2*G);
@@ -1304,8 +1428,11 @@ export function buildWorld() {
   buildFence(group);
   const flow = addCountryside(group, palette);
   let lastSeason;
-  function updateLandscape(time, season, wet) {
+  function updateLandscape(time, season, wet, night = 0) {
+    lantern.color.setScalar(0.66 + night * (1.46 + 0.12 * Math.sin(time * 3.2)));
     flow(time);
+    pool.clock.value = time;
+    meadow.userData.windTime.value = time;
     scenery.updateYard(time, season, wet);
     palette.update(season, wet);
     if (lastSeason === season) return;
@@ -1328,8 +1455,8 @@ export function buildWorld() {
   const windowLight = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   place(houseFacade, windows, 1 / 8, 0, 0, -0.12, 0, [0, 0, 0], windowLight, false);
 
-  const bedGeometry = buildBed().build(1 / 16);
-  const patchGeometry = buildSoilPatch().build(PVS);
+  const bedGeometry = buildBed().buildGrounded(1 / 16);
+  const patchGeometry = buildSoilPatch().buildGrounded(PVS);
   const slots = [];
   BEDS.forEach((b, bi) => {
     const bed = new THREE.Mesh(bedGeometry, voxelMaterial);
@@ -1479,7 +1606,8 @@ export function buildWorld() {
   const moonForSale = place(group, moonSignModel, 1 / 16, -13.15, 0, 6.5);
 
   const barrel = place(group, buildBarrel(), 1 / 16, 12, 0, -6.2);
-  void barrel;
+  const pool = barrelSurface(palette.rain);
+  barrel.add(pool.surface);
   colliders.push({ x0: 11.4, x1: 12.6, z0: -6.8, z1: -5.6 });
 
   place(group, buildCompost(), 1 / 16, 16.5, 0, 11);
@@ -1492,7 +1620,11 @@ export function buildWorld() {
   outdoorFlowers(group);
   colliders.push({ x0: 13.8, x1: 19.2, z0: 2.4, z1: 3.9 });
 
-  place(group, buildGnome(), 0.06, -11.5, 0, 9.5, 0.4);
+  const gnome = buildGnome();
+  const keeper = place(group, gnome.figure, 1/24, -11.5, 0, 9.5, 0.4);
+  const lantern = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const lamp = place(keeper, gnome.glass, 1/24, 0, 0, 0, 0, [0,0,0], lantern, false);
+  lamp.receiveShadow = false;
   colliders.push({ x0: -11.8, x1: -11.2, z0: 9.2, z1: 9.8 });
 
   place(group, buildSign(), 3 / 32, -6.5, 0.66, 11.6);
@@ -1501,6 +1633,15 @@ export function buildWorld() {
   const estate = attachEstate(group, colliders, { roof: houseRoof, facade: houseFacade });
   const spigots = BEDS.map((b) => ({ x: b.x, z: b.z, bed: 0 }));
   const scenery = attachDressing(group, colliders, estate, spigots, canopy);
+  const glow = new THREE.Sprite(scenery.lanternHalo);
+  glow.position.set(-12/24,6.5/24,7/24);
+  glow.scale.setScalar(0.72);
+  glow.position.z += 0.08;
+  lamp.add(glow);
+  const reflection = new THREE.Mesh(new THREE.PlaneGeometry(1.42,1.42), scenery.lanternPool);
+  reflection.rotation.x = -Math.PI/2;
+  reflection.position.set(-12/24,0.01,7/24);
+  keeper.add(reflection);
   const smokeAt = new THREE.Vector3(66 / 8, 140 / 8, -139 / 8);
 
   function groundHeight(x, z, y = 0) {
