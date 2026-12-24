@@ -1,3 +1,4 @@
+import { VENT_START, VENT_END, PERFECT_END } from './workshop.js';
 const GRADES = ['A', 'AA', 'AAA', 'AAAA'];
 
 export function saleableJars(jars = {}, order = null) {
@@ -13,8 +14,8 @@ export function saleableJars(jars = {}, order = null) {
 export function burpJar(item) {
   if (!item || item.sealed || !item.needsBurp || item.burped || item.missed) return null;
   const cure = Number(item.cure);
-  if (!Number.isFinite(cure) || cure < 0.4 || cure >= 0.62) return null;
-  const perfect = cure <= 0.46;
+  if (!Number.isFinite(cure) || cure < VENT_START || cure >= VENT_END) return null;
+  const perfect = cure <= PERFECT_END;
   const index = GRADES.indexOf(item.grade);
   const upgraded = perfect && index >= 0 && index < GRADES.length - 1;
   if (upgraded) item.grade = GRADES[index + 1];

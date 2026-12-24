@@ -5,6 +5,9 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import '@fontsource/press-start-2p';
 import './style.css';
 import './field.css';
+import './workshop.css';
+import { makeMeter, drawMeter } from './batch-meter.js';
+import { DRY_TIME, CURE_TIME, HANG_GRACE, VENT_START, VENT_END, PERFECT_END, batchClock, shedFocus, supplyQuote, jarDue } from './workshop.js';
 import { chooseTarget, nextWaypoint, bearing, needsWater } from './waypoints.js';
 import { createPlayer, LOOK_KEYS, LOOK_OPTIONS, normalizeLook } from './character.js';
 import { BED_NAMES, BEDS, buildWorld, SLOT_OFFSETS } from './world.js';
@@ -206,9 +209,6 @@ const GROW = 6;
 const DUR = [7, 11, 15, 15].map((n) => n * GROW);
 const RIPE_TIME = 20 * GROW;
 const THIRST = 110;
-const DRY_TIME = 14 * GROW;
-const CURE_TIME = 16 * GROW;
-const HANG_GRACE = 10 * GROW;
 const ROOT_TIME = 12 * GROW;
 const VEG_TIME = 16 * GROW;
 const MOTHER_DUR = [8, 10].map((n) => n * GROW);
@@ -1320,16 +1320,8 @@ function stationFocus() {
   };
   const shed = world.shed;
   consider(shed.door.x, shed.door.z, 'shed-door', null, 1.9);
-  if (shed.open || shed.contains(P.x, P.z)) {
-    for (const h of shed.hooks) consider(h.x, h.z + 0.4, 'hook', h, 1.35);
-    for (const j of shed.cureJars) {
-      if (!j.item) continue;
-      const burp = !!(j.item.needsBurp && !j.item.burped && !j.item.missed);
-      const missed = !!(j.item.missed && (j.item.cure || 0) < 1);
-      const explain = missed && state.wet.length === 0;
-      consider(j.x + 0.55, j.z, 'jar', j, burp ? 2.4 : explain ? 2.2 : 1.2, 0.08, burp ? 2 : explain ? 1 : 0);
-    }
-  }
+  const focus = shedFocus(shed, P, state.wet.length > 0, trackedPoint);
+  if (focus) consider(focus.x, focus.z, focus.kind, focus.ref, 2.4, 0.08, focus.rank);
   const house = world.house;
   consider(0, -13.15, 'house-door', null, 1.7);
   if (house.open || house.contains(P.x, P.z)) {
@@ -1442,6 +1434,8 @@ function actStation(f) {
     }
     slot.item = { grade: h.item.grade, grams: gramsFor(h.item.grade), strain: h.item.strain || 'bd', t: 0, cure: 0, burped: false, missed: false, needsBurp: false, sealed: false };
     slot.mesh.visible = true;
+    player.playAction('reach');
+    stationSpark(slot,0xffcb6a);
     h.item = null;
     h.mesh.visible = false;
     P.cool = 0.4;
@@ -1451,9 +1445,11 @@ function actStation(f) {
     return true;
   }
   const it = f.ref.item;
-  if (it?.needsBurp && !it.burped && !it.missed) {
+  if (jarDue(it)) {
     const result = burpJar(it);
     if (!result) return toast('WAIT FOR THE BURP WINDOW');
+    player.playAction('reach');
+    stationSpark(f.ref,result.perfect ? 0xffcf5f : 0xa9f6cc);
     if (result.upgraded) it.grams = gramsFor(it.grade);
     P.cool = 0.3;
     toast(result.perfect
@@ -2145,32 +2141,68 @@ function actBuyWarehouse() {
   return true;
 }
 
-// World-space status meters: shared geometry, one small meter per occupied station.
-const processingBarGeo = new THREE.PlaneGeometry(0.46, 0.065);
-const processingBackMat = new THREE.MeshBasicMaterial({ color: 0x172126, depthTest: true });
-const processingColors = [0x60bfff, 0x76ef91, 0xffb44c, 0xff6464, 0xc7a0ff].map(color => new THREE.MeshBasicMaterial({ color }));
-function processingMeter(station, progress, status, visible) {
-  if (!station.meter && !visible) return;
-  if (!station.meter) {
-    const group = new THREE.Group();
-    const back = new THREE.Mesh(processingBarGeo, processingBackMat);
-    const fill = new THREE.Mesh(processingBarGeo, processingColors[0]);
-    fill.position.z = 0.003;
-    group.add(back, fill);
-    station.mesh.parent.add(group);
-    station.meter = { group, fill };
+function stationSpark(jar,color) {
+  for (let i=0;i<14;i++) {
+    const a = Math.PI*i/7;
+    particles.emit({x:jar.x, y:1.45, z:jar.z, vx:Math.sin(a)*0.6, vz:Math.cos(a)*0.6,
+      vy:0.9+(i%4)*0.4, g:-2, life:0.5, size:0.06, color, color2:0xffffdb});
   }
-  const { group, fill } = station.meter;
-  group.visible = visible;
-  if (!visible) return;
-  group.position.copy(station.mesh.position);
-  // Clear the lid even when the jar pulses. Face this frame's camera after it moves.
-  group.position.y += station.mesh.geometry.boundingBox.max.y * station.mesh.scale.y + (station.nug ? 0.38 : 0.13);
-  const p = Math.max(0.02, Math.min(1, progress));
-  fill.scale.x = p;
-  fill.position.x = -0.23 * (1 - p);
-  fill.material = processingColors[status];
 }
+
+function processingMeter(station, progress, status, visible) {
+  if (!visible) {
+    if (station.meter) station.meter.group.visible = false;
+    return;
+  }
+  const meter = station.meter ??= makeMeter(station.mesh.parent);
+  const face = meter.group;
+  face.visible = true;
+  face.position.copy(station.mesh.position);
+  face.position.y += station.mesh.geometry.boundingBox.max.y * station.mesh.scale.y + (station.nug ? 0.46 : 0.26);
+  const active = station === currentBatch;
+  const size = station.nug ? 0.39 : 0.31;
+  face.scale.setScalar(size * (active ? 1.36 : 1) * (status === 2 ? 1 + 0.06*Math.sin(cam.t*5) : 1));
+  drawMeter(meter,progress,status,active);
+}
+
+// Keep a compact shed summary in view without covering the walking lane.
+let currentBatch = null;
+function updateBench(shed, inside) {
+  const panel = $('bench-status');
+  panel.hidden = !inside || state.mode !== 'play';
+  if (panel.hidden) return;
+  const hooks = shed.hooks.filter(h => h.item);
+  const jars = shed.cureJars.filter(j => j.item);
+  const ready = hooks.filter(h => h.item.dry >= 1).length;
+  const due = jars.filter(j => jarDue(j.item)).length;
+  const update = (id,count,verb,actions,passive) => {
+    const btn = $(id);
+    const text = actions ? verb+' '+actions : passive;
+    const number = (verb === 'JAR' ? 'Rack ' : 'Shelf ')+count+'/12';
+    if (btn.firstElementChild.textContent !== number) btn.firstElementChild.textContent = number;
+    if (btn.lastElementChild.textContent !== text) btn.lastElementChild.textContent = text;
+    if (btn.disabled !== !actions) btn.disabled = !actions;
+    const pressed = String(trackedVerb === verb);
+    if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed',pressed);
+  };
+  update('rack-pin',hooks.length,'JAR',jars.length<12 ? ready : 0,ready ? 'JARS FULL' : 'DRYING');
+  update('shelf-pin',jars.length,'BURP',due,'CURING');
+}
+function showBatch(st) {
+  const it = st?.ref?.item;
+  currentBatch = it && (st.kind === 'hook' || st.kind === 'jar') ? st.ref : null;
+  const panel = $('batch-info');
+  panel.hidden = !currentBatch;
+  if (!currentBatch) return;
+  const hook = st.kind === 'hook';
+  const clock = batchClock(it,hook);
+  const label = strainOf(it.strain).name+' · '+it.grade;
+  const info = clock.label + (clock.seconds == null ? '' : ' '+clock.seconds+'s');
+  if (panel.firstElementChild.textContent !== label) panel.firstElementChild.textContent = label;
+  if (panel.lastElementChild.textContent !== info) panel.lastElementChild.textContent = info;
+  if (panel.dataset.tone !== clock.tone) panel.dataset.tone = clock.tone;
+}
+
 function updateShed(dt) {
   const shed = world?.shed;
   if (!shed) return;
@@ -2180,7 +2212,9 @@ function updateShed(dt) {
   shed.doorR.rotation.y += (-swing - shed.doorR.rotation.y) * k;
   const nearDoor = (shed.door.x - P.x) ** 2 + (shed.door.z - P.z) ** 2 < 2.8 * 2.8;
   const insideShed = shed.contains(P.x, P.z);
+  currentBatch = insideShed ? shedFocus(shed,P,state.wet.length>0,trackedPoint)?.ref : null;
   shed.roof.visible = !(insideShed || (shed.open && nearDoor));
+  shed.glow.visible = !shed.roof.visible;
   shed.front.visible = shed.doorL.visible = shed.doorR.visible = !insideShed;
   for (const h of shed.hooks) {
     const it = h.item;
@@ -2200,6 +2234,8 @@ function updateShed(dt) {
     }
     const sway = Math.sin(cam.t * 1.6 + h.x) * 0.04;
     h.mesh.rotation.z = sway;
+    h.mesh.material.color.setHex(it.dropped ? 0xcb885e : it.dry >= 1 ? 0xffdd98 : 0xffffff);
+    h.mesh.material.emissive.setHex(h === currentBatch ? 0x39260d : 0x000000);
     h.mesh.scale.setScalar(0.9 + 0.18 * (1 - it.dry));
     processingMeter(h, it.dry, it.dropped ? 3 : it.dry >= 1 ? 1 : 0, !shed.roof.visible);
   }
@@ -2208,15 +2244,17 @@ function updateShed(dt) {
     if (!it || it.sealed) { processingMeter(j, 0, 0, false); continue; }
     it.t += dt;
     it.cure = Math.min(1, it.t / CURE_TIME);
-    if (it.cure >= 0.4 && it.cure < 0.62 && !it.burped && !it.missed) it.needsBurp = true;
-    if (it.cure >= 0.62 && it.needsBurp && !it.burped) {
+    if (it.cure >= VENT_START && it.cure < VENT_END && !it.burped && !it.missed) it.needsBurp = true;
+    if (it.cure >= VENT_END && it.needsBurp && !it.burped) {
       it.missed = true;
       it.needsBurp = false;
       if (applyGradeDrop(it)) toast('MISSED THE BURP — GRADE DROPPED');
       markDirty();
     }
     const urgent = it.needsBurp && !it.burped && !it.missed;
-    j.mesh.scale.setScalar(1.4 + (urgent ? 0.08 * (1 + Math.sin(cam.t * 6)) : 0));
+    j.mesh.material.emissive.setHex(urgent ? 0xb24c05 : it.burped ? 0x0a442a : 0x0b0e26);
+    j.mesh.material.emissiveIntensity = urgent ? 0.56 + 0.22*Math.sin(cam.t*6) : 0.35;
+    j.mesh.scale.setScalar(1.4);
     processingMeter(j, it.cure, it.missed ? 3 : urgent ? 2 : it.burped ? 1 : 4, !shed.roof.visible);
     if (it.cure >= 1) {
       processingMeter(j, 0, 0, false);
@@ -2231,6 +2269,7 @@ function updateShed(dt) {
       markDirty();
     }
   }
+  updateBench(shed,insideShed);
   const house = world.house;
   const W = world.warehouse;
   const swingK = 1 - Math.exp(-dt * 10);
@@ -2484,22 +2523,26 @@ function renderBagIcons(time) {
   if (!bagIcons.length || $('inv').classList.contains('hidden')) return;
   const view = ensureBagView();
   for (const icon of bagIcons) {
-    view.mesh.geometry = icon.geo;
-    view.mesh.material = icon.material;
-    view.mesh.position.copy(icon.frame.center).multiplyScalar(-1);
-    view.pivot.rotation.y = icon.rock ? Math.sin(time * 0.7 + icon.phase) * 0.4 : time * 0.55 + icon.phase;
-    view.camera.position.copy(icon.frame.cam);
-    const half = icon.frame.half;
-    view.camera.left = -half;
-    view.camera.right = half;
-    view.camera.top = half;
-    view.camera.bottom = -half;
-    view.camera.lookAt(0, 0, 0);
-    view.camera.updateProjectionMatrix();
-    view.renderer.render(view.scene, view.camera);
-    icon.ctx.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
-    icon.ctx.drawImage(view.renderer.domElement, 0, 0);
+    renderItem(view, icon, icon.rock ? Math.sin(time * 0.7 + icon.phase) * 0.4 : time * 0.55 + icon.phase);
   }
+}
+
+function renderItem(view,icon,yaw) {
+  view.mesh.geometry = icon.geo;
+  view.mesh.material = icon.material;
+  view.mesh.position.copy(icon.frame.center).multiplyScalar(-1);
+  view.pivot.rotation.y = yaw;
+  view.camera.position.copy(icon.frame.cam);
+  const half = icon.frame.half;
+  view.camera.left = -half;
+  view.camera.right = half;
+  view.camera.top = half;
+  view.camera.bottom = -half;
+  view.camera.lookAt(0, 0, 0);
+  view.camera.updateProjectionMatrix();
+  view.renderer.render(view.scene, view.camera);
+  icon.ctx.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
+  icon.ctx.drawImage(view.renderer.domElement, 0, 0);
 }
 
 const taskRows = new Map();
@@ -2626,7 +2669,7 @@ function collectTasks() {
   if (hang) addTask(3, shed.hooks.some((h) => !h.item) ? 'HANG' : 'FREE A HOOK', 'SHED', hang);
   const readyJars = shed.hooks.filter((h) => h.item && h.item.dry >= 1).length;
   if (readyJars) addTask(1, 'JAR', 'SHED', readyJars);
-  const burps = shed.cureJars.filter((j) => j.item?.needsBurp && !j.item.burped && !j.item.missed).length;
+  const burps = shed.cureJars.filter(j => jarDue(j.item)).length;
   if (burps) addTask(0, 'BURP', 'SHED', burps);
 
   const offer = motaInJars();
@@ -2682,7 +2725,7 @@ function collectTasks() {
         break;
       }
       case 'BURP':
-        for (const j of shed.cureJars) if (j.item?.needsBurp && !j.item.burped && !j.item.missed) point(j,'SHED','Jar shelf',1.7);
+        for (const j of shed.cureJars) if (jarDue(j.item)) point(j,'SHED','Jar shelf',1.7);
         break;
       case 'FILL BUYER ORDER':
         if (row.rank !== 1) break;
@@ -2741,7 +2784,13 @@ function trackTask(verb) {
 function guidePlayer() {
   if (!trackedVerb) return;
   const row = taskRows.get(trackedVerb);
-  const next = row && chooseTarget(row.targets.filter(t => t.rank === row.rank), P, trackedPoint);
+  let candidates = row?.targets.filter(t => t.rank === row.rank);
+  if (candidates?.length && (trackedVerb === 'BURP' || trackedVerb === 'JAR')) {
+    const score = ({point:{item}}) => trackedVerb === 'BURP' ? item.cure : item.dropped ? -1 : item.hold;
+    const soonest = Math.max(...candidates.map(score));
+    candidates = candidates.filter(t => score(t) === soonest);
+  }
+  const next = candidates && chooseTarget(candidates, P, trackedPoint);
   if (!next) {
     trackTask('');
     return;
@@ -3076,6 +3125,7 @@ function updateTarget() {
     ? st.kind === 'mother' && motherOpen(st.ref) && (!st.ref.state || st.ref.state === 'empty')
     : !!(plot && plot.d.state === 'empty' && !plot.d.locked && state.clones.length === 0);
   setStrainBar(plantingSeed);
+  showBatch(atStation ? st : null);
   if (atStation) {
     showStation(st);
     return -1;
@@ -3167,7 +3217,7 @@ function updateTarget() {
 }
 
 function showStation(st) {
-  marker.visible = true;
+  marker.visible = !currentBatch;
   marker.position.set(st.x, Math.max(st.y || 0.08, world.groundHeight(st.x,st.z,P.y)+0.06) + Math.sin(cam.t * 5) * 0.02, st.z);
   const scale = 1 + Math.sin(cam.t * 5) * 0.03;
   marker.scale.set(scale, 1, scale);
@@ -3238,13 +3288,12 @@ function stationUi(st, actLbl) {
     if (!it) return { text: bud ? `${actLbl}  HANG ${bud.grade}` : 'HARVEST FIRST', btn: bud ? 'HANG' : 'ACT' };
     if (it.dry < 1) return { text: `DRYING ${Math.round(it.dry * 100)}% · ${it.grade}`, btn: 'ACT' };
     if (!world.shed.cureJars.some((j) => !j.item)) return { text: `DRY · ${it.grade} · JARS FULL`, btn: 'ACT' };
-    const left = Math.max(0, Math.ceil(HANG_GRACE - (it.hold || 0)));
-    return { text: `${actLbl}  JAR ${it.grade} · ${left > 0 ? `${left}s TO OVERDRY` : 'DRY READY'}`, btn: 'JAR' };
+    return { text: `${actLbl}  MOVE TO JAR`, btn: 'JAR' };
   }
   if (st.kind === 'jar') {
     const it = st.ref.item;
     const pct = Math.round((it?.cure || 0) * 100);
-    if (it?.needsBurp && !it.burped && !it.missed) return { text: (it?.cure || 0) <= 0.46 ? `${actLbl}  BURP NOW · PERFECT WINDOW` : `${actLbl}  BURP JAR`, btn: 'BURP' };
+    if (jarDue(it)) return { text: (it?.cure || 0) <= PERFECT_END ? `${actLbl}  BURP FOR BONUS` : `${actLbl}  BURP JAR`, btn: 'BURP' };
     if (it?.missed) return { text: `BURP MISSED · CURING ${pct}%`, btn: 'ACT' };
     if (!it?.burped && (it?.cure || 0) >= 0.2) return { text: `CURING ${pct}% · BURP SOON`, btn: 'ACT' };
     return { text: `CURING ${pct}% · ${it?.grade || ''}${it?.burped ? ' · BURPED' : ''}`, btn: 'ACT' };
@@ -4974,42 +5023,87 @@ function bindBreeding() {
   $('breed-parent-b').addEventListener('change', updateBreedingPreview);
 }
 
-function renderShop() {
+let supply = SUPPLIES[0];
+let packs = 1;
+const thumbnails = new Map();
+
+function stockFor(item) {
+  if (item.kind === 'seed') return state.seeds[item.strain] || 0;
+  return item.kind === 'nutrient' ? state.nutrients : state.cubes;
+}
+
+// Render each stock item once with the bag camera. Reuse the result across visits.
+function supplyArt(item) {
+  if (thumbnails.has(item.id)) return thumbnails.get(item.id);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = ICON_SIZE;
+  const geo = item.kind === 'seed' ? cannabisSeedGeo(item.strain) : item.kind === 'nutrient' ? feedGeo : cubeGeo;
+  renderItem(ensureBagView(), {geo,material:voxelMaterial,ctx:canvas.getContext('2d'),frame:iconFrame(geo,1.02)},0.24);
+  thumbnails.set(item.id,canvas);
+  return canvas;
+}
+
+function updateQuote() {
+  const quote = supplyQuote(supply, packs, state.mota);
+  const label = supply.kind === 'seed' ? 'seed' : supply.kind === 'cube' ? 'cube' : 'bottle';
   $('shop-mota').textContent = String(state.mota | 0);
+  $('shop-selection').firstElementChild.textContent = supply.name;
+  $('shop-selection').lastElementChild.textContent = quote.units+' '+label+(quote.units === 1 ? '' : 's')+' · '+quote.cost+' MOTA';
+  $('pack-count').textContent = String(packs);
+  $('shop-less').disabled = packs <= 1;
+  $('shop-more').disabled = packs >= 99 || quote.cost + supply.cost > state.mota;
+  const pay = $('shop-pay');
+  pay.disabled = quote.shortfall > 0;
+  pay.textContent = quote.shortfall ? 'NEED '+quote.shortfall+' MORE MOTA' : 'BUY · '+quote.cost+' MOTA';
+  pay.setAttribute('aria-label',pay.textContent+' · '+supply.name+' ×'+quote.units);
+  for (const card of $('shop-rows').children) card.setAttribute('aria-pressed',String(card.dataset.item === supply.id));
+}
+
+function renderShop() {
+  const category = supply.kind === 'seed' ? 'seed' : 'gear';
+  for (const tab of $('shop').querySelectorAll('[data-category]')) tab.setAttribute('aria-pressed',String(tab.dataset.category === category));
   const root = $('shop-rows');
+  const top = root.scrollTop;
   root.replaceChildren();
   for (const item of SUPPLIES) {
-    const row = document.createElement('div');
-    row.className = 'shop-row';
-    const name = document.createElement('div');
-    name.className = 'shop-name';
-    const title = document.createElement('b');
-    title.textContent = item.name;
+    if ((item.kind === 'seed') !== (category === 'seed')) continue;
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.dataset.item = item.id;
+    card.style.setProperty('--tint',item.kind === 'seed' ? budHex(strainOf(item.strain).bud[0]) : '#94dbcc');
+    const art = document.createElement('span');
+    art.className = 'stock-art';
+    art.append(supplyArt(item));
+    const copy = document.createElement('span');
+    copy.className = 'stock-copy';
+    const name = document.createElement('strong');
+    name.textContent = item.name;
     const detail = document.createElement('span');
     detail.textContent = item.detail;
-    name.append(title, detail);
-    const cost = document.createElement('b');
-    cost.className = 'shop-cost';
-    cost.textContent = `${item.cost}`;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'tbtn';
-    btn.dataset.buy = item.id;
-    btn.textContent = state.mota >= item.cost ? 'BUY' : `NEED ${item.cost - state.mota}`;
-    btn.setAttribute('aria-label', `${item.name}: ${item.cost} MOTA`);
-    row.append(name, cost, btn);
-    root.append(row);
+    const stock = document.createElement('small');
+    stock.textContent = stockFor(item)+' in bag';
+    const price = document.createElement('b');
+    price.textContent = item.cost+' MOTA';
+    stock.append(price);
+    copy.append(name,detail,stock);
+    card.append(art,copy);
+    root.append(card);
   }
+  root.scrollTop = top;
+  updateQuote();
 }
 
 function openShop() {
   if (state.mode !== 'play') return true;
   state.mode = 'shop';
   P.cool = 0.25;
+  packs = 1;
+  $('receipt').textContent = '';
   $('shop').classList.remove('hidden');
   $('touch').classList.add('hidden');
   prompt.style.display = 'none';
   renderShop();
+  $('shop-rows').querySelector('[aria-pressed=true]')?.focus();
   return true;
 }
 
@@ -5020,18 +5114,21 @@ function closeShop() {
   if (touchUI) $('touch').classList.remove('hidden');
 }
 
-function buySupply(id) {
-  const item = SUPPLIES.find((s) => s.id === id);
-  if (!item) return;
-  if (state.mota < item.cost) return toast(`NEED ${item.cost - state.mota} MORE MOTA`);
-  state.mota -= item.cost;
-  if (item.kind === 'seed') state.seeds[item.strain] = (state.seeds[item.strain] | 0) + item.n;
-  else if (item.kind === 'nutrient') state.nutrients += item.n;
-  else state.cubes += item.n;
-  toast(`${item.name} ×${item.n} BOUGHT — ${state.mota} MOTA LEFT`, 'good');
+function buySupply(id, quantity = 1) {
+  const item = SUPPLIES.find(s => s.id === id);
+  if (!item || state.mode !== 'shop') return false;
+  const quote = supplyQuote(item,quantity,state.mota);
+  if (!quote || quote.shortfall) return false;
+  state.mota -= quote.cost;
+  if (item.kind === 'seed') state.seeds[item.strain] = stockFor(item) + quote.units;
+  else if (item.kind === 'nutrient') state.nutrients += quote.units;
+  else state.cubes += quote.units;
+  $('receipt').textContent = item.name+' ×'+quote.units+' BOUGHT · '+state.mota+' MOTA LEFT';
+  packs = 1;
   updateHud();
   renderShop();
   markDirty();
+  return true;
 }
 
 function bindShop() {
@@ -5039,11 +5136,34 @@ function bindShop() {
     swallow(e);
     closeShop();
   });
-  $('shop-rows').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-buy]');
-    if (!btn) return;
-    swallow(e);
-    buySupply(btn.dataset.buy);
+  $('shop').addEventListener('keydown',e => {
+    if (e.key !== 'Tab') return;
+    const buttons = [...$('shop').querySelectorAll('button:not(:disabled)')];
+    const edge = e.shiftKey ? buttons[0] : buttons.at(-1);
+    if (document.activeElement === edge) {
+      e.preventDefault();
+      (e.shiftKey ? buttons.at(-1) : buttons[0]).focus();
+    }
+  });
+  $('shop').addEventListener('click',e => {
+    const btn = e.target.closest('button');
+    if (!btn || btn.disabled || state.mode !== 'shop') return;
+    if (btn.dataset.category) {
+      supply = SUPPLIES.find(s => (s.kind === 'seed') === (btn.dataset.category === 'seed'));
+      packs = 1;
+      renderShop();
+      $('shop-rows').scrollTop = 0;
+    } else if (btn.dataset.item) {
+      supply = SUPPLIES.find(s => s.id === btn.dataset.item);
+      packs = 1;
+    } else if (btn.id === 'shop-pay') {
+      buySupply(supply.id,packs);
+      return;
+    } else if (btn.id === 'shop-less') packs--;
+    else if (btn.id === 'shop-more') packs++;
+    else return;
+    $('receipt').textContent = '';
+    updateQuote();
   });
 }
 
@@ -5107,6 +5227,13 @@ function bindDress() {
       $('weather')?.setAttribute('aria-expanded', 'false');
     }
   });
+  for (const [id,verb] of [['rack-pin','JAR'],['shelf-pin','BURP']]) {
+    $(id).addEventListener('click',e => {
+      swallow(e);
+      trackTask(trackedVerb === verb ? '' : verb);
+      e.currentTarget.blur();
+    });
+  }
   $('route').addEventListener('click', () => trackTask(''));
   $('bag-close').addEventListener('click', () => setInv(false));
   $('tasks-toggle').addEventListener('click', () => {

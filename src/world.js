@@ -1,5 +1,5 @@
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { shedFloor, workshop } from './interiors.js';
+import { shedFloor, workshop, SHED_LANTERNS } from './interiors.js';
 import { seasonalLandscape, addCountryside, creekBank, creekAt } from './countryside.js';
 import { gardenFlowers } from './garden.js';
 import * as THREE from 'three';
@@ -909,6 +909,13 @@ export function buildShedInterior() {
       m.box(a-2,7,z-2,a+2,8,z+2,0xe9aa45);
       for (let i=0;i<6;i++) m.box(a-side*i-1,16+i,z-1,a-side*i+2,18+i,z+1,wood);
     }
+    // Enamel rail, brass collars and inset bolts at both ends.
+    m.box(-34,23,z-2,34,25,z+2,0x184745);
+    m.box(-34,24,z-1,34,25,z+1,0x3d8472);
+    for (const x of [-32,-7,6,31]) {
+      m.box(x-1,22,z-2,x+1,26,z+2,0xe6a33f);
+      m.set(x,26,z,0xffe7a4);
+    }
     for (const x of SHED_L.pegs) {
       m.box(x-1, 21, z-1, x+2, 25, z+2, 0x4b413c);
       m.box(x, 20, z, x+1, 26, z+2, 0xe4aa54);
@@ -917,6 +924,16 @@ export function buildShedInterior() {
       m.box(x, 8, z-2, x+3, 25, z+2, 0x68442b);
       m.box(x-1, 20, z-2, x+4, 23, z+2, 0xb17343);
     }
+  }
+  // Brass hygrometer set into the nearest rail, angled face visible from above.
+  const front = SHED_L.beams[0];
+  for (let a=-5;a<=5;a++) for (let b=-5;b<=5;b++) {
+    const r = Math.hypot(a,b);
+    if (r > 5.4) continue;
+    const y = 25 - Math.floor(b * 0.5);
+    m.box(a,21,front+b,a+1,y+1,front+b+1,0x1e4243);
+    m.set(a,y,front+b,r>4.3 ? 0xf8bb58 : r>3.3 ? 0x227464 : 0xffedae);
+    if (a===-b && a>=0 && a<4) m.set(a,y+1,front+b,0xbe4125);
   }
   // Both jar counters are level with the item anchors at 10/16.
   for (const x of [-43,28]) {
@@ -929,6 +946,14 @@ export function buildShedInterior() {
       m.box(face,6,z+3,face+1,7,z+5,0xffc672);
       m.box(x,9,z,x+15,10,z+1,0xe6b465);
     }
+  }
+  // Round cork coasters and brass corner inlays set flush with the counter.
+  for (const cx of [-33,32]) for (const cz of [54,63,72,80,89,98]) {
+    for (let x=-4;x<=4;x++) for (let z=-4;z<=4;z++) {
+      const r = Math.hypot(x,z);
+      if (r<4.25) m.set(cx+x,9,cz+z,r>3.35 ? 0xe9bd72 : r>2.6 ? 0x603720 : 0xab6a3a);
+    }
+    m.set(cx+Math.sign(cx)*6,9,cz,0xfee4a4);
   }
   const lit = new VoxelModel();
   workshop(m, lit);
@@ -1573,7 +1598,7 @@ export function buildWorld() {
   const hookAt = [];
   for (const lz of SHED_L.beams) for (const lx of SHED_L.pegs) hookAt.push([shedWX(lx + 0.5), shedWZ(lz)]);
   const hooks = hookAt.map(([x, z]) => {
-    const mesh = new THREE.Mesh(budGeo, plantMaterial);
+    const mesh = new THREE.Mesh(budGeo, plantMaterial.clone());
     mesh.position.set(x, 22 * SHED_S, z);
     mesh.rotation.y = x * 4 + z;
     mesh.castShadow = true;
@@ -1583,7 +1608,7 @@ export function buildWorld() {
   });
   const jarZ = [-3.35, -3.9, -4.45, -5.0, -5.55, -6.1];
   const cureJars = [13.95, 18.05].flatMap((x) => jarZ.map((z) => [x, z])).map(([x, z]) => {
-    const mesh = new THREE.Mesh(jarGeo, jarMat);
+    const mesh = new THREE.Mesh(jarGeo, jarMat.clone());
     mesh.position.set(x, 0.625, z);
     mesh.rotation.y = x < SHED_AT.x ? 1.32 : -1.32;
     mesh.scale.setScalar(1.4);
@@ -1711,6 +1736,15 @@ export function buildWorld() {
   const estate = attachEstate(group, colliders, { roof: houseRoof, facade: houseFacade });
   const spigots = BEDS.map((b) => ({ x: b.x, z: b.z, bed: 0 }));
   const scenery = attachDressing(group, colliders, estate, spigots, canopy);
+  const shedGlow = new THREE.Group();
+  for (const side of [-1,1]) for (const cz of SHED_LANTERNS) {
+    const lamp = new THREE.Sprite(scenery.lanternHalo);
+    lamp.position.set(shedWX(side*39),33/16,shedWZ(cz));
+    lamp.scale.setScalar(1.68);
+    shedGlow.add(lamp);
+  }
+  shed.glow = shedGlow;
+  group.add(shedGlow);
   const glow = new THREE.Sprite(scenery.lanternHalo);
   glow.position.set(-12/24,6.5/24,7/24);
   glow.scale.setScalar(0.72);

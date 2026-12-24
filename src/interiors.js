@@ -159,6 +159,20 @@ export function finishLoft(m, paintWall) {
 export function shedFloor(m, beams) {
   // Clear aisle between the curing shelves, with a separate threshold inlay.
   weave(m,0,74,2,18,32,0x205451,0xd57d3c,0xffcc7e);
+  // Removable reed mats below each rack, with stitched edges and fallen leaves.
+  for (const z of beams) for (const cx of [-20,19]) {
+    for (let u=-13;u<13;u++) for (let v=-6;v<6;v++) {
+      const edge = Math.min(13-Math.abs(u+0.5),6-Math.abs(v+0.5));
+      const reed = (u+v)%3 === 0 ? 0x96582f : 0xb77640;
+      const binding = (u+v)%4 === 0 ? 0xeab661 : 0x19524c;
+      m.set(cx+u,2,z+v,edge<1 ? ink : edge<2 ? binding : reed);
+    }
+    for (const [u,v] of [[-8,1],[-4,-2],[6,2],[8,-1]]) {
+      m.set(cx+u,2,z+v,0x455127);
+      m.set(cx+u+1,2,z+v,0x709137);
+      m.set(cx+u,2,z+v+1,0x9baf46);
+    }
+  }
   for (const z of [37,40]) m.box(-44,2,z,44,3,z+1,z===37 ? walnut : brass);
   for (const side of [-1,1]) {
     for (const z of beams) {
