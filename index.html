@@ -353,6 +353,41 @@
         <p class="dress-note">ONE TRIAL SEED PER CROSS. GROW IT IN A BREEDING POT TO PRODUCE FOUR MORE SEEDS.</p>
       </div>
     </div>
+    <dialog id="market" aria-labelledby="market-title">
+      <header>
+        <svg class="market-icon" viewBox="0 0 40 40" aria-hidden="true">
+          <path fill="#f2b45c" d="M5 13h30v23H5z"/><path fill="#183631" d="M8 15h24v13H8z"/>
+          <path fill="#ffebbb" d="M5 4h30l4 9v5H1v-5z"/>
+          <path fill="#59b78e" d="M5 4h6L8 14v5H1v-6zm12 0h6l1 10v5h-8v-5zm12 0h6l4 9v6h-7v-5z"/>
+          <path fill="#ffdf8b" d="M2 27h36v4H2z"/>
+        </svg>
+        <div><h2 id="market-title">FARM STAND</h2><small id="market-day"></small></div>
+        <b id="market-wallet"></b>
+        <button type="button" id="market-close" aria-label="Close farm stand" autofocus>×</button>
+      </header>
+      <div class="trade-body">
+        <div class="trade-left">
+          <section class="buyer-ticket">
+            <div class="market-scene" aria-hidden="true"></div>
+            <div class="order-info">
+              <small>DAILY ORDER</small><h3 id="trade-buyer"></h3>
+              <p id="order-progress"></p>
+              <div class="order-line"><i id="order-fill"></i></div>
+              <p id="order-value"></p>
+              <button type="button" id="deliver"></button>
+            </div>
+          </section>
+          <button type="button" id="resupply"><b>Mixed seeds</b><span></span></button>
+        </div>
+        <section class="trade-stock">
+          <div class="stock-head"><h3>Sell jars</h3><button type="button" id="trade-all">Select all</button></div>
+          <div id="trade-rows"></div>
+          <div class="trade-summary"><span id="trade-count"></span><b id="trade-value"></b></div>
+          <button type="button" id="sell-jars">Sell selected</button>
+        </section>
+      </div>
+      <div id="trade-note" role="status"></div>
+    </dialog>
     <div id="shop" class="hidden">
       <section class="shop-card" role="dialog" aria-modal="true" aria-labelledby="store-title">
         <header>

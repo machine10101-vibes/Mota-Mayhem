@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="88" viewBox="0 0 144 44" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#6bc8c5"/><stop offset="1" stop-color="#ffe8a7"/></linearGradient>
+    <g id="pine"><path fill="#193f40" d="M0 0h2v4h2v4h2v3H4v2h3v4H2v4H0v-4h-5v-4h3v-2h-2V8h2V4h2z"/><path fill="#357460" d="M0 1h1v13h-5v-1h2v-2h-1V8h2V4h1z"/></g>
+    <g id="lamp"><path fill="#704333" d="M1 0h1v4H1z"/><path fill="#fff8af" d="M0 2h3v3H0z"/></g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h144v44H0z"/>
+  <path fill="#ffe591" d="M93 4h8v2h2v2h2v8h-2v2h-2v2h-8v-2h-2v-2h-2V8h2V6h2z"/>
+  <path fill="#fffbdb" d="M18 10h4V7h7v2h6v2h5v2H18zm93-3h5V5h8v4h7v2h-20z"/>
+  <path fill="#699685" d="M0 21L23 8l15 10L56 7l34 17 27-13 27 8v25H0z"/>
+  <path fill="#45765e" d="M0 20l20 5 17-6 28 8 40-7 17 3 22-9v30H0z"/>
+  <path fill="#acc754" d="M0 26l35-2 69 5 40-5v20H0z"/>
+  <path fill="#729d3a" d="M0 32h144v12H0z"/>
+  <path fill="#3b7444" d="M0 34h56L13 44H0zm61 0h5L47 44H23zm35 0h5l34 10h-18zm17 0h31v10z"/>
+  <use href="#pine" x="8" y="7"/><use href="#pine" x="19" y="12"/><use href="#pine" x="136" y="6"/><use href="#pine" x="124" y="12"/>
+  <path fill="#d19854" d="M66 44l9-10h10l14 10z"/>
+  <path fill="#603632" d="M49 16h47v16H49zM45 33h56v3H45z"/>
+  <path fill="#a56032" d="M51 18h42v14H51z"/>
+  <path fill="#43292a" d="M54 19h36v7H54z"/>
+  <path fill="#ffdb85" d="M48 26h48v2H48z"/>
+  <path fill="#487656" d="M54 23h8v3h-8zm29-1h6v4h-6z"/>
+  <path fill="#fb9745" d="M63 23h4v3h-4zm11-1h5v4h-5z"/>
+  <path fill="#fff0bf" d="M51 8h42l7 8v3H44v-3z"/>
+  <path fill="#d85c35" d="M51 8h6l-5 8v4h-8v-4zm12 0h6l-1 8v4h-8v-4zm12 0h6l3 8v4h-8v-4zm12 0h6l7 8v4h-8v-4z"/>
+  <path fill="#8a3a27" d="M50 7h44v2H50z"/>
+  <path fill="#744428" d="M31 16h2v19h-2zm79 0h2v19h-2z"/>
+  <path fill="#563a33" d="M31 16h14v1H31zm68 0h13v1H99z"/>
+  <use href="#lamp" x="35" y="17"/><use href="#lamp" x="40" y="17"/><use href="#lamp" x="101" y="17"/><use href="#lamp" x="106" y="17"/>
+</svg>

@@ -6,7 +6,7 @@ import { plantMesh } from './living-plant.js';
 export const WAREHOUSE_PRICE = 520;
 export const SEED_PACK = { n: 4, cost: 16 };
 export const UNLOCK = { mother: 80, tube: 70, vegWest: 140, vegCenter: 140, bed: 80 };
-export const MOTA_PER_G = { A: 4, AA: 6, AAA: 9, AAAA: 14 };
+export { MOTA_PER_G } from './economy.js';
 
 export function buildMotaToken() {
   const m = new VoxelModel();
@@ -825,32 +825,82 @@ function buildLoft(group, push) {
 
 export function buildStandModel() {
   const m = new VoxelModel();
-  // Brass-trimmed market counter with a striped canvas awning.
-  m.box(-12,0,-7,12,14,7,(x,y) => y%4===0 ? 0x5b321d : 0x996343);
-  m.box(-13,14,-8,13,16,8,0xd7b072);
-  for (const x of [-12,10]) {
-    m.box(x,0,-7,x+2,37,-5,0x34514a);
-    for (const y of [1,16,29]) m.box(x-1,y,-8,x+3,y+2,-4,0xc48839);
-  }
-  m.box(-13,1,7,13,13,8,0xdaa55b);
-  m.box(-12,2,8,12,12,9,0x1b4339);
-  paintWall(m,'MOTA',0,6,9,1,0xffedb0);
-  for (let x=-15; x<15; x++) {
-    const band = Math.floor((x+15)/4)%2;
-    const col = band ? 0xffedc2 : 0x329065;
-    for (let z=-9; z<9; z++) {
-      const y = 35 - Math.round((z+9)*0.27);
-      m.box(x,y,z,x+1,y+2,z+1,col,0.015);
+  const pine = 0x16443e, mint = 0x328772, dark = 0x49271e, brass = 0xe7aa4d, ivory = 0xffefc2;
+  // Raised panels, brass trim and a stepped hardwood counter.
+  m.box(-19,0,-9,19,14,8,(x,y) => y%4 ? (x%6 ? 0x975030 : 0x6b3823) : dark);
+  m.box(-20,0,-9,20,2,9,pine);
+  m.box(-20,13,-10,20,15,10,dark);
+  m.box(-20,15,-10,20,16,10,0xebad63);
+  m.box(-20,14,9,20,15,10,brass);
+  for (const side of [-1,1]) {
+    const x=17*side;
+    for (const z of [-8,6]) {
+      m.box(x-1,0,z-1,x+2,35,z+2,pine);
+      for (const y of [2,11,16,27,30]) m.box(x-2,y,z-2,x+3,y+1,z+3,brass);
     }
-    m.box(x,27+((x+15)%4===0 ? 1 : 0),9,x+1,32,10,col);
+    for (let i=0;i<5;i++) m.box(x-side*i,26+i,6,x-side*i+1,28+i,8,0xb46935);
+    // Display jars with lid rims, paper labels and a vertical glass highlight.
+    for (let j=0;j<2;j++) {
+      const cx = side*(7+j*5);
+      const h = 22 + j*2;
+      m.box(cx-2,16,1,cx+2,h,6,[0x497958,0x764185,0x319596,0xb05a30][j+(side>0?2:0)]);
+      m.box(cx-2,18,6,cx+2,20,7,ivory);
+      m.box(cx-1,16,6,cx,18,7,0x96dacf);
+      m.box(cx-2,h,1,cx+2,h+1,6,brass);
+      m.box(cx-1,h+1,2,cx+1,h+2,5,0x915132);
+    }
+    // Corner baskets with trailing vines.
+    const bx=side*16;
+    m.box(bx-3,4,9,bx+3,10,13,0xa1522f);
+    m.box(bx-3,9,9,bx+3,11,14,0xe09a50);
+    for (let j=-2;j<=2;j++) {
+      m.box(bx+j,7+(j&1)*3,13,bx+j+1,13,15,j%2 ? 0x306444 : 0x86aa43);
+      m.set(bx+j,12+(j&1),14,j%2 ? 0xff8860 : 0xffdd79);
+    }
   }
-  for (const x of [-10,-6,4,8]) {
-    m.box(x,16,0,x+3,22,4,x<0 ? 0x548976 : 0x9369a4);
-    m.box(x,18,4,x+3,20,5,0xece1b7);
-    m.box(x,22,0,x+3,23,4,0xe9af49);
+  m.box(-13,2,8,13,13,10,brass);
+  m.box(-12,3,10,12,12,11,pine);
+  paintWall(m,'MOTA',0,7,11,1,ivory);
+  // Scale with a polished dish.
+  m.box(-4,16,1,4,18,7,pine);
+  m.box(-1,18,3,1,21,5,brass);
+  m.box(-4,21,1,4,22,7,brass);
+  m.box(-3,22,2,3,23,6,0xffda7a);
+  // A deeply scalloped canvas roof. Its raised sign faces high cameras too.
+  for (let x=-22;x<22;x++) {
+    const fold = (x+25)%6;
+    const cloth = Math.floor((x+25)/6)%2 ? ivory : mint;
+    for (let z=-13;z<12;z++) {
+      const y = 37-Math.round((z+13)*0.25);
+      m.box(x,y,z,x+1,y+2,z+1,fold===0 ? shade(cloth,.81) : cloth,0.018);
+    }
+    const edge = 26+Math.floor(Math.abs(fold-2.5)*.85);
+    m.box(x,edge,11,x+1,33,12,cloth);
+    m.set(x,edge,12,brass);
   }
-  m.box(-3,16,0,3,17,5,0x363936);
-  m.box(-2,17,1,2,19,4,0xeab441);
+  m.box(-18,32,0,18,34,2,pine);
+  m.box(-22,32,12,22,33,13,dark);
+  m.box(-21,33,12,21,34,13,brass);
+  m.box(-16,33,5,16,36,8,pine);
+  // The fascia slopes back over the canvas to stay readable from above.
+  for (let i=0;i<12;i++) {
+    const z=10-i;
+    m.box(-15,34+i,z-2,15,35+i,z+1,brass);
+    if(i>0 && i<11) m.box(-14,34+i,z,14,35+i,z+1,pine);
+  }
+  let x=-11;
+  for (const ch of 'MOTA') {
+    GLYPH[ch].forEach((row,r) => {
+      for (let u=0;u<row.length;u++) if(row[u]==='1') m.set(x+u,43-r,2+r,ivory,0);
+    });
+    x+=GLYPH[ch][0].length+1;
+  }
+  for (const x of [-19,19]) {
+    m.box(x-1,25,12,x+1,30,14,dark);
+    m.box(x-2,23,11,x+2,25,15,pine);
+    m.box(x-2,18,11,x+2,19,15,brass);
+    for (const u of [-2,1]) m.box(x+u,19,11,x+u+1,23,15,dark);
+  }
   return m;
 }
 
@@ -1059,9 +1109,12 @@ function buildWarehouse(group, colliders) {
 
 export function attachEstate(group, colliders, cutaway) {
   const house = buildHouseInterior(group, colliders, cutaway);
-  const standMesh = place(group, buildStandModel(), 1 / 16, -3.55, 0.75, -12.65);
-  colliders.push({ x0: -4.4, x1: -2.7, z0: -13.15, z1: -12.15 });
-  const stand = { x: -3.55, z: -11.45, mesh: standMesh };
+  const standMesh = place(group, buildStandModel(), 1 / 16, -3.5, 0.75, -12.36);
+  colliders.push({ x0: -4.75, x1: -2.25, z0: -12.97, z1: -11.68 });
+  const lamps = new VoxelModel();
+  for (const x of [-19,19]) lamps.box(x-1,19,11,x+1,23,15,0xffe393,0);
+  standMesh.add(toMesh(lamps,1/16,[0,0,0],new THREE.MeshBasicMaterial({vertexColors:true}),false));
+  const stand = { x: -3.5, z: -11.27, mesh: standMesh, halos: [] };
   const lotMesh = place(group, buildLotSign(), 1 / 16, 16.15, 0, -1.85);
   colliders.push({ x0: 15.7, x1: 17.7, z0: -2.15, z1: -1.55 });
   const lot = { x: 16.4, z: -1.05, mesh: lotMesh };

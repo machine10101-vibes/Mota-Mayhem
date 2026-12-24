@@ -627,7 +627,6 @@ function dressYard(group, colliders, bulbs, night, spigots) {
   const cat = porchCat();
   cat.root.position.y = 10/S;
   seat.add(cat.root);
-  block(colliders, -3.55, -12.55, 0.38, 0.38);
   block(colliders, 3.55, -12.55, 0.38, 0.38);
   put(group, buildMat(), 1 / S, 0, 0.75, -12.95, 0, voxelMaterial, false);
   const planter = buildPlanter();

@@ -1,0 +1,146 @@
+#market {
+  --line:#47675c;
+  width:min(768px,100vw - var(--safe-l) - var(--safe-r));
+  max-width:none; max-height:calc(100dvh - var(--safe-t) - var(--safe-b));
+  margin:auto; padding:19px; color:#f7f4de; background:linear-gradient(130deg,#204639,#0e2b28 68%);
+  font:600 14px/1.28 var(--type); border:2px solid #e3b162; border-radius:16px;
+  box-shadow:0 0 0 3px #0b201e,0 16px 60px #06191db3,inset 0 1px #ffffff4a;
+  overscroll-behavior:contain; touch-action:pan-y;
+}
+#market::backdrop { background:#041b1dcc; }
+#market h2,#market h3,#market p { margin:0; }
+#market header,.stock-head,.trade-summary,#resupply { display:flex; align-items:center; justify-content:space-between; gap:9px; }
+#market header { margin-bottom:16px; gap:13px; }
+.market-icon { width:44px; }
+#market h2 { color:var(--brass); font:400 16px/1.6 'Press Start 2P',monospace; }
+#market h3 { font-size:18px; }
+#market small { display:block; font-size:12px; color:#b6d4c5; }
+#market-day { text-transform:uppercase; letter-spacing:.3px; }
+#market-wallet { margin-left:auto; color:#c5f799; white-space:nowrap; font-size:17px; }
+#market button {
+  cursor:pointer; font:800 14px var(--type); border-radius:8px; padding:7px 12px;
+  background:#143631; border:1px solid #6d9280; color:#ecf6dd; min-height:40px;
+}
+#market button:hover:enabled { filter:brightness(1.18); }
+#market button:active:enabled { transform:translateY(1px); }
+#market button:focus-visible { outline:2px solid white; outline-offset:1px; }
+#market button:disabled { opacity:.62; cursor:default; }
+#market #market-close,.grade-row button { width:40px; }
+#market #market-close,#market .grade-row button { padding:0; font-size:22px; }
+.trade-body { display:grid; grid-template-columns: .9fr 1.1fr; gap:16px; }
+.trade-left,.trade-stock,.order-info { display:flex; flex-direction:column; gap:12px; }
+.buyer-ticket { background:#ffedc2; color:#372d25; border:2px solid #dea661; border-radius:10px; overflow:hidden; flex:1; }
+.market-scene { background:url('./market.svg') center 64% / cover; image-rendering:pixelated; height:97px; }
+#market .order-info { padding:16px; gap:10px; }
+#market .order-info small { color:#83532d; font-weight:900; letter-spacing:1.3px; }
+#market .order-info h3 { color:#1b4939; margin-top:-6px; line-height:1.15; }
+.order-line { height:8px; background:#d6c19d; border-radius:5px; overflow:hidden; }
+#order-fill { background:#39835b; display:block; height:100%; }
+#order-value { font-size:13px; }
+#market #deliver { background:#1b5742; color:#fffbe9; border-color:#0e3d31; min-height:44px; }
+#market #resupply { padding:12px; flex-wrap:wrap; gap:4px; text-align:left; }
+#market #resupply span { font-size:12px; color:#d2efbc; }
+#market #resupply:disabled {opacity:.85;}
+.trade-stock { gap:10px; background:#091f20a6; padding:12px; border:1px solid var(--line); border-radius:10px; }
+#market #trade-all { color:#c4ee9f; font-size:13px; min-height:35px; }
+.grade-row { display:grid; align-items:center; grid-template-columns:32px 1fr 40px 24px 40px; gap:6px; padding:7px 0; border-top:1px solid #ffffff20; }
+.grade-row output { text-align:center; font-weight:800; }
+.trade-jar { display:block; width:24px; height:29px; margin:4px auto 0; position:relative;
+  --glass:#70b576; border:2px solid #a3dacf; border-radius:6px 6px 4px 4px;
+  background:linear-gradient(90deg,#fff4 12%,transparent 12% 73%,#112b2740 73%),
+  linear-gradient(#193f3b 15%,var(--glass) 15% 32%,#ffedb6 32% 68%,var(--glass) 68% 94%,#194235 94%);
+  box-shadow:0 2px 1px #040f0f; }
+.trade-jar::before { content:''; position:absolute; width:18px; height:4px; top:-6px; left:1px; background:#ffce6f; border-radius:2px; box-shadow:0 -2px #af6c32 inset; }
+.trade-jar::after { content:''; position:absolute; width:6px; height:6px; top:9px; left:7px; background:#1f5b3c; border-radius:6px 0; }
+#grade-AA .trade-jar { --glass:#64c0c7; }
+#grade-AAA .trade-jar { --glass:#ac80d8; }
+#grade-AAAA .trade-jar { --glass:#f0a34d; }
+.trade-summary { margin-top:auto; color:#bdd9ca; }
+#trade-value { color:var(--brass); font-size:16px; }
+#market #sell-jars { color:#1d331e; background:linear-gradient(#ffe39c,#f7b855); border-color:#ffdf99; min-height:44px; }
+#trade-note { text-align:center; color:#d2e5c6; padding-top:13px; font-size:13px; }
+@media (max-height:545px),(max-width:720px) {
+  #market { padding:10px; font-size:13px; }
+  #market header { margin-bottom:7px; gap:8px; }
+  #market h2 { font-size:12px; }
+  #market h3,#market-wallet { font-size:15px; }
+  #market small { font-size:11px; }
+  .trade-body { gap:9px; grid-template-columns:minmax(220px,1fr) minmax(270px,1.25fr); }
+  .trade-left,.trade-stock { gap:5px; }
+  .trade-stock { padding:3px 9px; }
+  .grade-row { grid-template-columns:26px 1fr 36px 22px 36px; gap:4px; padding:2px 0; }
+  #market .grade-row button { width:36px; min-height:35px; }
+  .trade-jar { transform:scale(.86); }
+  #market .order-info { padding:9px 12px; gap:6px; }
+  #market .order-info h3 { margin-top:-2px; }
+  .market-scene { height:56px; }
+  #market #resupply,#market #trade-all,#market #sell-jars,#market #deliver { padding:6px 9px; min-height:34px; }
+  #trade-note { padding-top:6px; font-size:12px; }
+}
+@media (max-width:565px) and (min-height:506px), (max-width:515px) {
+  #market { padding:12px; }
+  #market header { flex-wrap:wrap; }
+  .market-icon { display:none; }
+  #market header div { flex:1; }
+  #market-wallet { font-size:13px; }
+  .trade-body { display:flex; flex-direction:column; }
+  .market-scene { height:72px; }
+  .grade-row { grid-template-columns:32px 1fr 42px 22px 42px; padding:4px 0; }
+  #market .grade-row button { width:42px; min-height:42px; }
+  #market #sell-jars,#market #deliver { min-height:41px; }
+  #market #resupply { min-height:38px; }
+  #market header { position:sticky; top:-12px; background:#1e4137; z-index:1; padding-block:5px; }
+}
+
+@media (min-width:516px) and (max-height:380px) {
+  #market { padding:7px; }
+  #market header { margin-bottom:5px; }
+  #market .market-icon { width:34px; }
+  #market #market-close { min-height:34px; }
+  .trade-body { grid-template-columns:minmax(196px,.95fr) minmax(252px,1.2fr); gap:6px; }
+  .trade-stock { padding:3px 6px; gap:3px; }
+  #market .order-info { padding:7px 8px; gap:5px; }
+  .market-scene { height:45px; }
+  .grade-row { padding:1px 0; }
+  #market #trade-all { min-height:29px; }
+  #trade-note { padding-top:3px; font-size:11px; }
+}
+@media (min-width:516px) and (max-height:349px) {
+  #market { max-height:calc(100dvh - 12px); padding:6px; }
+  #market h2 { font-size:11px; }
+  #market h3 { font-size:13px; }
+  .trade-left,.trade-stock { gap:2px; }
+  .market-scene { height:32px; }
+  #market .grade-row button { min-height:32px; }
+  #market .order-info { gap:4px; padding:6px; }
+  #market #resupply,#market #deliver,#market #sell-jars { min-height:31px; padding:5px 6px; font-size:12px; }
+  #order-value, #trade-value { font-size:12px; }
+  #market #resupply span { font-size:10px; }
+  #market #resupply { gap:1px; }
+  .grade-row { padding:0; }
+  #trade-note { padding-top:2px; }
+}
+@media (max-width:515px) and (max-height:745px) {
+  .market-scene { height:44px; }
+  #market .order-info { gap:5px; padding-block:6px; }
+  #market header { margin-bottom:4px; }
+  #market .grade-row { padding:1px 0; }
+  #market #resupply,#market #deliver,#market #sell-jars { min-height:36px; }
+}
+@media (min-width:516px) and (max-width:550px) and (max-height:349px) {
+  #market .market-scene { display:none; }
+  #market .grade-row { grid-template-columns:1fr 36px 24px 36px; }
+  #market .trade-jar { display:none; }
+  #market .grade-row small { font-size:10px; }
+}
+@media (max-width:515px) and (max-height:650px) {
+  #market { max-height:calc(100dvh - 10px); padding:7px; }
+  #market header { top:-7px; padding:0; }
+  #market .market-scene { display:none; }
+  #market .trade-body { gap:5px; }
+  #market .order-info { gap:4px; }
+  #market .grade-row button { min-height:36px; }
+  #market .trade-stock { gap:3px; }
+  #market #resupply { padding:5px 7px; min-height:32px; }
+  #trade-note { font-size:11px; padding-top:4px; }
+}

@@ -481,27 +481,20 @@ function buildHouse() {
   };
   runZ(-40);
   runZ(39);
-  for (const [a, b] of [
-    [-40, -33],
-    [33, 40],
-  ]) {
-    post(a === -40 ? -40 : 38, -89);
-    m.box(a, 21, -90, b, 23, -89, rail, 0.02);
-    m.box(a, 8, -90, b, 10, -89, rail, 0.02);
-    for (let x = a + 2; x < b; x += 6) m.box(x, 10, -90, x + 1, 21, -89, rail, 0.02);
-  }
-  post(-33, -89);
+  post(38,-89);
+  m.box(33,21,-90,40,23,-89,rail,0.02);
+  m.box(33,8,-90,40,10,-89,rail,0.02);
+  m.box(35,10,-90,36,21,-89,rail,0.02);
   post(32, -89);
 
-  for (const x of [-46, -30, 28, 44]) m.box(x, 34, -108, x + 3, 36, -90, 0xf3ecdc, 0.02);
-  m.box(-48, 34, -108, -16, 37, -105, 0x6e5030, 0.02);
+  for (const x of [28, 44]) m.box(x, 34, -108, x + 3, 36, -90, 0xf3ecdc, 0.02);
   m.box(16, 34, -108, 48, 37, -105, 0x6e5030, 0.02);
-  m.box(-48, 34, -93, -16, 37, -90, 0x6e5030, 0.02);
   m.box(16, 34, -93, 48, 37, -90, 0x6e5030, 0.02);
-  for (const x of [-46, 42]) m.box(x, 6, -92, x + 4, 36, -88, 0xf3ecdc, 0.02);
+  m.box(42, 6, -92, 46, 36, -88, 0xf3ecdc, 0.02);
 
-  // Two trellises flank the doorway. Leave the approach and centre sightline open.
-  for (const start of [-48, 16]) {
+  // Keep the east trellis over the cat. The stand has its own roof on the west.
+  {
+    const start = 16;
     for (let x = start; x < start + 32; x += 5) {
       m.box(x, 37, -111, x + 2, 39, -88, 0xb47744, 0.035);
     }
@@ -1736,6 +1729,13 @@ export function buildWorld() {
   const estate = attachEstate(group, colliders, { roof: houseRoof, facade: houseFacade });
   const spigots = BEDS.map((b) => ({ x: b.x, z: b.z, bed: 0 }));
   const scenery = attachDressing(group, colliders, estate, spigots, canopy);
+  for (const x of [-19,19]) {
+    const light = new THREE.Sprite(scenery.lanternHalo);
+    light.position.set(x/16,21/16,15/16);
+    light.scale.setScalar(1.4);
+    estate.stand.mesh.add(light);
+    estate.stand.halos.push(light);
+  }
   const shedGlow = new THREE.Group();
   for (const side of [-1,1]) for (const cz of SHED_LANTERNS) {
     const lamp = new THREE.Sprite(scenery.lanternHalo);

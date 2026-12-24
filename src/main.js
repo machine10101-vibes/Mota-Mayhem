@@ -6,6 +6,7 @@ import '@fontsource/press-start-2p';
 import './style.css';
 import './field.css';
 import './workshop.css';
+import './market.css';
 import { makeMeter, drawMeter } from './batch-meter.js';
 import { DRY_TIME, CURE_TIME, HANG_GRACE, VENT_START, VENT_END, PERFECT_END, batchClock, shedFocus, supplyQuote, jarDue } from './workshop.js';
 import { chooseTarget, nextWaypoint, bearing, needsWater } from './waypoints.js';
@@ -14,12 +15,12 @@ import { BED_NAMES, BEDS, buildWorld, SLOT_OFFSETS } from './world.js';
 import { buildCannabisSeed, PVS } from './plants.js';
 import { harvestGeometry, plantGeometry, plantMaterial, plantMesh } from './living-plant.js';
 import { VoxelModel, toMesh, voxelMaterial } from './voxel.js';
-import { buildMotaToken, buildNutrientBottle, buildRootCube, HOUSE, LOFT, MOTA_PER_G, SEED_PACK, SUPPLIES, UNLOCK, WAREHOUSE_PRICE } from './estate.js';
+import { buildMotaToken, buildNutrientBottle, buildRootCube, HOUSE, LOFT, SEED_PACK, SUPPLIES, UNLOCK, WAREHOUSE_PRICE } from './estate.js';
 import { Particles, Butterflies, Fireflies } from './fx.js';
 import { nightIntensity } from './ambience.js';
 import { STRAIN_IDS, STRAINS, seedTotal, starterSeeds, strainOf, strainPace, createHybridStrain, registerHybridStrain, hybridDefinitions, clearHybridStrains } from './strains.js';
 import { loadSave, writeSave, adoptAddress, unbindAddress } from './save.js';
-import { saleableJars, burpJar } from './economy.js';
+import { saleableJars, burpJar, orderQuote, saleQuote, jarPrice, tradeJars, gramsFor } from './economy.js';
 import { soundEnabled, setSoundEnabled, playSfx } from './audio.js';
 import { seasonForDay, weatherForDay, weatherForecast, seasonalMarketMultiplier } from './seasons.js';
 import { precipitation } from './countryside.js';
@@ -879,10 +880,6 @@ function gradeOf(d) {
   return 'A';
 }
 
-function gramsFor(grade) {
-  return grade === 'AAAA' ? 9 : grade === 'AAA' ? 7 : grade === 'AA' ? 5 : 3;
-}
-
 const GREENHOUSE_PRICE = 520;
 const MOON_GARDEN_PRICE = 360;
 const plantBits = {
@@ -1591,7 +1588,7 @@ async function refreshEnterprisePanel() {
 }
 
 function openEnterprise() {
-  if (state.mode !== 'shop') return false;
+  if (state.mode !== 'shop' || market.open) return false;
   state.mode = 'enterprise';
   $('shop').classList.add('hidden');
   $('enterprise').classList.remove('hidden');
@@ -1986,62 +1983,142 @@ function actVeg(pot) {
   return true;
 }
 
-function motaInJars(sale = saleableJars(state.jars, state.buyerOrder)) {
-  return GRADES.reduce((total, grade) => {
-    const count = sale[grade] | 0;
-    total.n += count;
-    total.mota += Math.round(count * gramsFor(grade) * MOTA_PER_G[grade] * seasonalMarketMultiplier(Math.floor(dayClock) + 1));
-    return total;
-  }, { n: 0, mota: 0 });
+const market = $('market');
+const selected = {};
+let marketDay = 0;
+let marketStock = '';
+
+function marketInventory() {
+  return GRADES.map(g => state.jars[g] || 0).join('/');
+}
+
+function clearSelection() {
+  for (const grade of GRADES) selected[grade] = 0;
 }
 
 function actStand() {
   ensureBuyerOrder();
   P.cool = 0.35;
-  const order = state.buyerOrder;
-  if (order && !order.claimed && (state.jars[order.grade] | 0) >= order.count) {
-    state.jars[order.grade] -= order.count;
-    syncCuredGrams();
-    const base = Math.round(order.count * gramsFor(order.grade) * MOTA_PER_G[order.grade] * seasonalMarketMultiplier(order.day));
-    const payout = base + order.bonus;
-    order.claimed = true;
-    state.mota += payout;
-    addReputation(35, 'BUYER ORDER');
-    toast(`BUYER ORDER FILLED — +${payout} MOTA (${order.bonus} BONUS)`, 'good');
-    markDirty();
-    updateHud();
-    return true;
-  }
-  const sale = saleableJars(state.jars, order);
-  const offer = motaInJars(sale);
-  if (offer.n > 0) {
-    for (const g of GRADES) state.jars[g] = Math.max(0, (state.jars[g] | 0) - (sale[g] | 0));
-    syncCuredGrams();
-    state.mota += offer.mota;
-    const held = order && !order.claimed ? Math.min(state.jars[order.grade] | 0, order.count | 0) : 0;
-    const note = held ? ` · ${held}/${order.count} ${order.grade} SAVED FOR ORDER` : '';
-    toast(`+${offer.mota} MOTA${note}`, 'good');
-    markDirty();
-    updateHud();
-    return true;
-  }
-  if (order && !order.claimed && (state.jars[order.grade] | 0) > 0) {
-    toast(`SAVING ${Math.min(state.jars[order.grade] | 0, order.count | 0)}/${order.count} ${order.grade} FOR BUYER ORDER`);
-    return true;
-  }
-  if (seedTotal(state.seeds) < 4) {
-    if (state.mota < SEED_PACK.cost) return toast(`NEED ${SEED_PACK.cost} MOTA FOR SEEDS`);
-    state.mota -= SEED_PACK.cost;
-    const pack = STRAIN_IDS.slice().sort((a, b) => (state.seeds[a] | 0) - (state.seeds[b] | 0) || STRAIN_IDS.indexOf(a) - STRAIN_IDS.indexOf(b)).slice(0, SEED_PACK.n);
-    for (const id of pack) state.seeds[id] = (state.seeds[id] | 0) + 1;
-    toast(`+1 ${pack.map((id) => strainOf(id).short).join('  +1 ')}`, 'good');
-    updateHud();
-    markDirty();
-    return true;
-  }
-  toast('CURE JARS, THEN SELL THEM FOR MOTA');
+  setInv(false);
+  setTasksOpen(false);
+  state.mode = 'shop';
+  $('touch').classList.add('hidden');
+  prompt.style.display = 'none';
+  clearSelection();
+  marketDay = state.buyerOrder.day;
+  renderMarket();
+  market.showModal();
   return true;
 }
+
+function renderMarket(note = '') {
+  const order = state.buyerOrder;
+  const rate = seasonalMarketMultiplier(order.day);
+  const calendar = seasonForDay(order.day);
+  const quote = orderQuote(state.jars,order,rate);
+  const sale = saleQuote(state.jars,order,rate,selected);
+  marketStock = marketInventory();
+  $('market-wallet').textContent = state.mota+' MOTA';
+  $('market-day').textContent = 'Day '+order.day+' · '+calendar.event.name+' · '+Math.round(rate*100)+'%';
+  $('trade-buyer').textContent = order.customer || buyerClient().name;
+  $('order-progress').textContent = order.claimed ? 'Delivered · Next order at dawn' :
+    quote.held+' / '+order.count+' grade '+order.grade+' reserved';
+  $('order-fill').style.width = (order.claimed ? 100 : quote.held/order.count*100)+'%';
+  $('order-value').textContent = order.claimed ? 'Earned '+quote.payout+' MOTA · +35 REP' :
+    quote.base+' MOTA + '+order.bonus+' bonus · +35 REP';
+  $('deliver').disabled = !quote.ready;
+  $('deliver').textContent = order.claimed ? 'Order complete' : quote.ready ? 'Deliver · +'+quote.payout+' MOTA' :
+    'Need '+(order.count-quote.held)+' more '+order.grade;
+  const low = seedTotal(state.seeds) < 4;
+  $('resupply').disabled = !low || state.mota < SEED_PACK.cost;
+  $('resupply').querySelector('span').textContent = !low ? 'Available below 4 seeds' :
+    state.mota < SEED_PACK.cost ? 'Need '+(SEED_PACK.cost-state.mota)+' more MOTA' : 'Buy '+SEED_PACK.n+' · '+SEED_PACK.cost+' MOTA';
+  for (const grade of GRADES) {
+    const row = $('grade-'+grade);
+    const free = sale.free[grade];
+    const count = selected[grade];
+    row.querySelector('small').textContent = free+' available · '+(count ? jarPrice(grade,count,rate)+' total' : jarPrice(grade,1,rate)+' for 1');
+    row.querySelector('output').textContent = count;
+    row.querySelector('[data-step="-1"]').disabled = !count;
+    row.querySelector('[data-step="1"]').disabled = count >= free;
+  }
+  const all = GRADES.every(g => selected[g] === sale.free[g]);
+  $('trade-all').disabled = !sale.n && all;
+  $('trade-all').textContent = all && sale.n ? 'Clear' : 'Select all';
+  $('trade-count').textContent = sale.n+' jar'+(sale.n === 1 ? '' : 's')+' selected';
+  $('trade-value').textContent = '+'+sale.mota+' MOTA';
+  $('sell-jars').disabled = !sale.n;
+  $('trade-note').textContent = note || (quote.held ? 'Reserved jars stay in your bag until you deliver.' : 'Select a quantity to see the exact sale price.');
+}
+
+function refreshMarket() {
+  if (!market.open) return false;
+  if (marketDay !== state.buyerOrder.day) {
+    marketDay = state.buyerOrder.day;
+    clearSelection();
+    renderMarket('New day · Check the new order and prices before selling.');
+    return true;
+  }
+  if (marketStock !== marketInventory()) renderMarket('A new jar finished curing. Stock updated.');
+  return false;
+}
+
+function marketAction(action) {
+  if (state.mode !== 'shop' || !market.open || refreshMarket()) return;
+  if (action === 'seeds') {
+    if (seedTotal(state.seeds) >= 4 || state.mota < SEED_PACK.cost) return;
+    const pack = STRAIN_IDS.slice().sort((a,b) => (state.seeds[a] || 0) - (state.seeds[b] || 0)).slice(0, SEED_PACK.n);
+    state.mota -= SEED_PACK.cost;
+    for (const id of pack) state.seeds[id] = (state.seeds[id] || 0) + 1;
+    renderMarket('Seeds added · '+pack.map(id => strainOf(id).short).join(' / '));
+  } else {
+    const result = tradeJars(state,marketDay,seasonalMarketMultiplier(marketDay),action);
+    if (!result) return;
+    syncCuredGrams();
+    const balance = state.mota;
+    if (result.reputation) addReputation(result.reputation,'BUYER ORDER');
+    else clearSelection();
+    const bonus = state.mota-balance;
+    const message = result.reputation ? 'Order delivered · +35 REP' : 'Sold '+result.n+' jar'+(result.n === 1 ? '' : 's');
+    renderMarket(message+' · +'+result.mota+' MOTA'+(bonus ? ' · Rank bonus +'+bonus : ''));
+  }
+  updateHud();
+  markDirty();
+}
+
+function bindMarket() {
+  for (const grade of GRADES) {
+    const row = document.createElement('div');
+    row.id = 'grade-'+grade;
+    row.className = 'grade-row';
+    row.innerHTML = `<i class="trade-jar" aria-hidden="true"></i>
+      <div><strong>${grade}</strong><small></small></div>
+      <button type="button" data-step="-1" aria-label="Remove one ${grade} jar">−</button>
+      <output aria-label="${grade} jars selected">0</output>
+      <button type="button" data-step="1" aria-label="Add one ${grade} jar">+</button>`;
+    row.addEventListener('click',e => {
+      const step = Number(e.target.dataset.step);
+      if (!step || refreshMarket()) return;
+      const free = saleableJars(state.jars,state.buyerOrder)[grade];
+      selected[grade] = Math.max(0,Math.min(free,selected[grade]+step));
+      renderMarket();
+    });
+    $('trade-rows').append(row);
+  }
+  $('trade-all').addEventListener('click',() => {
+    if (refreshMarket()) return;
+    const free = saleableJars(state.jars,state.buyerOrder);
+    if (GRADES.every(g => selected[g] === free[g])) clearSelection();
+    else Object.assign(selected,free);
+    renderMarket();
+  });
+  $('deliver').addEventListener('click',() => marketAction('order'));
+  $('sell-jars').addEventListener('click',() => marketAction(selected));
+  $('resupply').addEventListener('click',() => marketAction('seeds'));
+  $('market-close').addEventListener('click',closeShop);
+  market.addEventListener('cancel',e => { e.preventDefault(); closeShop(); });
+}
+
 
 // Stagger the bursts so each plant reached by a tap is visible from above.
 function splashSoil(slot, delay) {
@@ -2672,7 +2749,7 @@ function collectTasks() {
   const burps = shed.cureJars.filter(j => jarDue(j.item)).length;
   if (burps) addTask(0, 'BURP', 'SHED', burps);
 
-  const offer = motaInJars();
+  const offer = saleQuote(state.jars,order,seasonalMarketMultiplier(Math.floor(dayClock) + 1));
   if (offer.n > 0) addTask(5, 'SELL', 'STAND', offer.n);
 
   let emptyYard = 0;
@@ -3364,10 +3441,12 @@ function stationUi(st, actLbl) {
     return { text: `${actLbl}  TAKE ${name} CLONE`, btn: 'TAKE', tip: { name, water: '100%', grow: '100%', wet: true, grade: 'PLANT IT' } };
   }
   if (st.kind === 'stand') {
-    const offer = motaInJars();
-    if (offer.n > 0) return { text: `${actLbl}  SELL ${offer.n} JAR${offer.n > 1 ? 'S' : ''}  +${offer.mota} MOTA`, btn: 'SELL' };
-    if (seedTotal(state.seeds) < 4) return { text: `${actLbl}  BUY ${SEED_PACK.n} SEEDS  ${SEED_PACK.cost} MOTA`, btn: 'BUY' };
-    return { text: 'BRING CURED JARS', btn: 'ACT' };
+    const order = state.buyerOrder;
+    if (order && !order.claimed) {
+      const quote = orderQuote(state.jars,order,seasonalMarketMultiplier(order.day));
+      if (quote.ready) return { text: `${actLbl}  FARM STAND · ORDER +${quote.payout} MOTA`, btn:'TRADE' };
+    }
+    return { text: `${actLbl}  OPEN FARM STAND`, btn:'TRADE' };
   }
   if (st.kind === 'computer') return { text: `${actLbl}  USE COMPUTER`, btn: 'SHOP' };
   if (st.kind === 'breeder') {
@@ -3555,7 +3634,9 @@ function updateBuyerOrderHud() {
   }
   const stocked = state.jars[order.grade] | 0;
   const ready = stocked >= order.count;
-  el.textContent = `D${order.day} · ${order.grade} ×${order.count} · ${Math.min(stocked, order.count)}/${order.count} · +${order.bonus} BONUS`;
+  el.textContent = ready
+    ? `${order.grade} ×${order.count} · READY · +${orderQuote(state.jars,order,seasonalMarketMultiplier(order.day)).payout} MOTA`
+    : `D${order.day} · ${order.grade} · ${Math.min(stocked,order.count)}/${order.count} · +${order.bonus} BONUS`;
   root.classList.toggle('ready', ready);
   root.classList.remove('complete');
 }
@@ -3766,6 +3847,7 @@ function updateDay(dt, time) {
   if (!world || state.mode === 'loading') return;
   dayClock += dt / DAY_LEN;
   ensureBuyerOrder();
+  refreshMarket();
   const calendar = seasonForDay(Math.floor(dayClock) + 1);
   const weather = weatherForDay(Math.floor(dayClock) + 1);
   const fx = weatherEffect(weather);
@@ -3798,6 +3880,10 @@ function updateDay(dt, time) {
   world.windowLight.opacity = glow * 0.84;
   world.windowLight.visible = glow > 0.01;
   world.scenery.updateHalos(glow, time);
+  for (const halo of world.stand.halos) {
+    halo.visible = glow > 0.03;
+    halo.scale.setScalar(1.65 * glow);
+  }
   for (const lamp of world.scenery?.night || []) lamp.intensity = glow * 5.8;
   if (world.moonGarden?.glow) world.moonGarden.glow.intensity = glow * 1.45;
   let phase = 'DAY';
@@ -5109,6 +5195,7 @@ function openShop() {
 
 function closeShop() {
   if (state.mode !== 'shop') return;
+  if (market.open) market.close();
   $('shop').classList.add('hidden');
   state.mode = 'play';
   if (touchUI) $('touch').classList.remove('hidden');
@@ -5116,7 +5203,7 @@ function closeShop() {
 
 function buySupply(id, quantity = 1) {
   const item = SUPPLIES.find(s => s.id === id);
-  if (!item || state.mode !== 'shop') return false;
+  if (!item || state.mode !== 'shop' || market.open) return false;
   const quote = supplyQuote(item,quantity,state.mota);
   if (!quote || quote.shortfall) return false;
   state.mota -= quote.cost;
@@ -5337,6 +5424,7 @@ function boot() {
   bindTouch();
   bindDress();
   bindShop();
+  bindMarket();
   bindEnterprise();
   bindBreeding();
   bindWallet();
