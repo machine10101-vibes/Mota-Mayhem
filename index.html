@@ -9,9 +9,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <title>Mota Mayhem</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8' fill='%232f4420'/><path d='M3 0h2v3h-2zM0 2h2v2h-2zM6 2h2v2h-2zM2 3h4v3h-4zM3 6h2v2h-2z' fill='%2393c85a'/></svg>" />
-    <script type="module" crossorigin src="/Mota-Mayhem/assets/main-DoBqBJCR.js"></script>
+    <script type="module" crossorigin src="/Mota-Mayhem/assets/main-Cbfyc-eV.js"></script>
     <link rel="modulepreload" crossorigin href="/Mota-Mayhem/assets/enterprise-Bq2O-k7O.js">
-    <link rel="stylesheet" crossorigin href="/Mota-Mayhem/assets/main-BKx3c-xu.css">
+    <link rel="stylesheet" crossorigin href="/Mota-Mayhem/assets/main-BbxkYoec.css">
   </head>
   <body>
     <div id="stage"></div>
@@ -67,7 +67,11 @@
               <rect x="9" y="9" width="1" height="2" fill="#93c85a"/>
             </svg>
           </button>
-          <button type="button" id="btn-league" class="icon-btn league-btn" aria-label="Grower league" aria-expanded="false" aria-controls="league-panel">🏆</button>
+          <button type="button" id="btn-league" class="icon-btn league-btn" aria-label="Grower league" aria-expanded="false" aria-controls="league-panel"><svg class="pix" viewBox="0 0 16 16" aria-hidden="true">
+            <path fill="#d88e3f" d="M1 2h14v4h-1v2h-3v-2h2V4H3v2h2v2H2V6H1zM7 9h2v4h3v2H4v-2h3z"/>
+            <path fill="#ffce53" d="M4 1h8v7h-2v2H6V8H4zM5 12h6v2H5z"/>
+            <path fill="#fff4b9" d="M5 2h2v5H5zM7 2h4v1H7z"/>
+          </svg></button>
           <button type="button" id="btn-settings" class="icon-btn" aria-label="Settings" aria-pressed="false">
             <svg class="pix" viewBox="0 0 16 16" aria-hidden="true">
               <rect x="7" y="1" width="2" height="2" fill="#ffe66a"/>
@@ -105,6 +109,7 @@
           <i id="tasks-caret" aria-hidden="true"></i>
         </button>
         <div id="tasks-menu" class="hidden">
+          <div class="task-title">FIELD TASKS <small>Choose a pin to track</small></div>
           <ul id="tasks-list"></ul>
         </div>
       </div>
@@ -121,6 +126,14 @@
       </section>
       <div id="clock"><b id="clock-phase">DAY</b><span id="clock-day">D1</span></div>
       </div>
+      <button type="button" id="route" class="hidden" aria-label="Stop tracking task">
+        <svg id="route-arrow" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M10 1L18 18L10 14L2 18Z"/></svg>
+        <span id="route-label"></span><b id="route-distance"></b><i aria-hidden="true">×</i>
+      </button>
+      <aside id="bench-status" hidden aria-label="Shed batches">
+        <button id="rack-pin" type="button" aria-label="Drying rack, track the next ready batch"><b></b><span></span></button>
+        <button id="shelf-pin" type="button" aria-label="Curing shelf, track the next jar to burp"><b></b><span></span></button>
+      </aside>
       <section id="league-panel" class="league-panel hidden" aria-label="Weekly grower league standings">
         <div class="league-head"><b>GROWER LEAGUE</b><span id="league-week">WEEK 1</span></div>
         <div class="league-meta"><span id="league-day">DAY 1/7</span><span>YOUR SCORE <b id="league-score">0</b></span></div>
@@ -133,7 +146,7 @@
         <p class="league-foot">Grade A–AAAA harvests earn 12–42 points. Reach 120 points for +60 MOTA; podium prizes stack on top at the next week.</p>
       </section>
       <div id="inv" class="panel bag hidden">
-        <div class="bag-flap"><span class="pack-title">BAG</span><span class="bag-hint">FILTER YOUR GEAR</span></div>
+        <div class="bag-flap"><span class="pack-title">FIELD BAG</span><span class="bag-hint" id="bag-hint"></span><button type="button" id="bag-close" aria-label="Close inventory">×</button></div>
         <div id="bag-filters" class="bag-filters" role="group" aria-label="Filter inventory">
           <button type="button" class="bag-filter on" data-bag-filter="all" aria-pressed="true">ALL</button>
           <button type="button" class="bag-filter" data-bag-filter="seeds" aria-pressed="false">SEEDS</button>
@@ -145,8 +158,9 @@
     </div>
 
     <div id="tip"><div id="tip-name"></div><div class="meter"><span>H2O</span><div class="bar"><div id="tip-water"></div></div></div><div class="meter"><span>GROW</span><div class="bar grow"><div id="tip-grow"></div></div></div><div id="tip-marks"><span class="pair"><b>T</b><i class="mark top"></i></span><span class="pair"><b>R</b><i class="mark train"></i></span><span class="pair"><b>L</b><i class="mark lolli"></i></span></div><div id="tip-grade"></div></div>
+    <div id="waypoint" hidden aria-hidden="true"><svg viewBox="0 0 36 44"><path d="M18 42L4 24Q1 20 1 16A17 15 0 0 1 35 16Q35 21 32 24Z" fill="#ffcf62" stroke="#122c2b" stroke-width="2"/><circle cx="18" cy="17" r="10" fill="#193633"/><path d="M18 10L24 17L18 24L12 17Z" fill="#fff2aa"/></svg></div>
     <div id="badges"></div>
-    <div id="prompt" role="button" tabindex="0"><kbd id="prompt-key"></kbd><span id="prompt-label"></span></div>
+    <div id="prompt" role="button" tabindex="0"><kbd id="prompt-key"></kbd><span id="prompt-label"></span><span id="batch-info" hidden><strong></strong><b></b></span></div>
     <div id="toasts" role="status" aria-live="polite" aria-relevant="additions text" aria-atomic="false"></div>
 
     <div id="welcome" class="panel hidden" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-copy">
@@ -216,8 +230,8 @@
         <div id="stick-knob"></div>
       </div>
       <div id="btns">
-        <button type="button" id="btn-cam-l" class="tbtn tiny" aria-label="Camera left">Q</button>
-        <button type="button" id="btn-cam-r" class="tbtn tiny" aria-label="Camera right">E</button>
+        <button type="button" id="btn-cam-l" class="tbtn tiny" aria-label="Camera left">↶</button>
+        <button type="button" id="btn-cam-r" class="tbtn tiny" aria-label="Camera right">↷</button>
         <button type="button" id="btn-run" class="tbtn" aria-label="Run">RUN</button>
         <button type="button" id="btn-act" class="tbtn act" aria-label="Act">ACT</button>
         <button type="button" id="btn-help" class="tbtn tiny" aria-label="Help">?</button>
@@ -342,17 +356,65 @@
         <p class="dress-note">ONE TRIAL SEED PER CROSS. GROW IT IN A BREEDING POT TO PRODUCE FOUR MORE SEEDS.</p>
       </div>
     </div>
-    <div id="shop" class="hidden">
-      <div class="panel shop-card">
-        <div class="dress-title">SUPPLY COMPUTER</div>
-        <p class="shop-mota">MOTA <b id="shop-mota">0</b></p>
-        <div id="shop-rows"></div>
-        <div class="dress-actions">
-          <button type="button" id="btn-enterprise-open" class="tbtn welcome-primary">ENTERPRISE PROGRAM</button>
-          <button type="button" id="btn-shop-close" class="tbtn">CLOSE</button>
+    <dialog id="market" aria-labelledby="market-title">
+      <header>
+        <svg class="market-icon" viewBox="0 0 40 40" aria-hidden="true">
+          <path fill="#f2b45c" d="M5 13h30v23H5z"/><path fill="#183631" d="M8 15h24v13H8z"/>
+          <path fill="#ffebbb" d="M5 4h30l4 9v5H1v-5z"/>
+          <path fill="#59b78e" d="M5 4h6L8 14v5H1v-6zm12 0h6l1 10v5h-8v-5zm12 0h6l4 9v6h-7v-5z"/>
+          <path fill="#ffdf8b" d="M2 27h36v4H2z"/>
+        </svg>
+        <div><h2 id="market-title">FARM STAND</h2><small id="market-day"></small></div>
+        <b id="market-wallet"></b>
+        <button type="button" id="market-close" aria-label="Close farm stand" autofocus>×</button>
+      </header>
+      <div class="trade-body">
+        <div class="trade-left">
+          <section class="buyer-ticket">
+            <div class="market-scene" aria-hidden="true"></div>
+            <div class="order-info">
+              <small>DAILY ORDER</small><h3 id="trade-buyer"></h3>
+              <p id="order-progress"></p>
+              <div class="order-line"><i id="order-fill"></i></div>
+              <p id="order-value"></p>
+              <button type="button" id="deliver"></button>
+            </div>
+          </section>
+          <button type="button" id="resupply"><b>Mixed seeds</b><span></span></button>
         </div>
-        <p class="dress-note">SEEDS, NUTRIENTS, AND ROOT CUBES</p>
+        <section class="trade-stock">
+          <div class="stock-head"><h3>Sell jars</h3><button type="button" id="trade-all">Select all</button></div>
+          <div id="trade-rows"></div>
+          <div class="trade-summary"><span id="trade-count"></span><b id="trade-value"></b></div>
+          <button type="button" id="sell-jars">Sell selected</button>
+        </section>
       </div>
+      <div id="trade-note" role="status"></div>
+    </dialog>
+    <div id="shop" class="hidden">
+      <section class="shop-card" role="dialog" aria-modal="true" aria-labelledby="store-title">
+        <header>
+          <h2 id="store-title">SUPPLY COMPUTER</h2>
+          <p class="shop-mota"><b id="shop-mota">0</b> MOTA</p>
+          <button type="button" id="btn-shop-close" aria-label="Close supply computer">×</button>
+        </header>
+        <nav aria-label="Catalog">
+          <button type="button" data-category="seed">Seeds</button>
+          <button type="button" data-category="gear">Supplies</button>
+          <button type="button" id="btn-enterprise-open">Enterprise</button>
+        </nav>
+        <div id="shop-rows"></div>
+        <footer>
+          <div id="shop-selection"><strong></strong><span></span></div>
+          <div id="stepper" role="group" aria-label="Pack quantity">
+            <button type="button" id="shop-less" aria-label="Remove a pack">−</button>
+            <output id="pack-count">1</output>
+            <button type="button" id="shop-more" aria-label="Add a pack">+</button>
+          </div>
+          <button type="button" id="shop-pay"></button>
+        </footer>
+        <div id="receipt" role="status"></div>
+      </section>
     </div>
     <div id="enterprise" class="hidden">
       <section class="panel enterprise-card" role="dialog" aria-modal="true" aria-labelledby="enterprise-title">
