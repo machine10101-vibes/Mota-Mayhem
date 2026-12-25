@@ -80,7 +80,7 @@ const CORNERS = [
   [1, 1],
   [0, 1],
 ];
-const AO_FACTOR = [0.58, 0.74, 0.88, 1.0];
+const AO_FACTOR = [0.39, 0.62, 0.83, 1.0];
 
 export class VoxelModel {
   constructor() {
@@ -143,7 +143,12 @@ export class VoxelModel {
     return this.v.size;
   }
 
-  build(vs, origin = [0, 0, 0], entries = this.v) {
+  // Opt in only when the entire lower surface sits on solid ground.
+  buildGrounded(vs) {
+    return this.build(vs, [0, 0, 0], this.v, 0);
+  }
+
+  build(vs, origin = [0, 0, 0], entries = this.v, floor = null) {
     const pos = [];
     const nor = [];
     const col = [];
@@ -160,7 +165,7 @@ export class VoxelModel {
       for (let fi = 0; fi < 6; fi++) {
         const f = FACES[fi];
         const [nx, ny, nz] = f.n;
-        if (has(x + nx, y + ny, z + nz)) continue;
+        if ((y === floor && ny === -1) || has(x + nx, y + ny, z + nz)) continue;
         const [t1x, t1y, t1z] = f.t1;
         const [t2x, t2y, t2z] = f.t2;
         const ox = nx > 0 ? 1 : 0;
@@ -182,8 +187,9 @@ export class VoxelModel {
           ao[c] = o;
           const f2 = AO_FACTOR[o];
           pos.push((x + ox + a * t1x + b * t2x - origin[0]) * vs, (y + oy + a * t1y + b * t2y - origin[1]) * vs, (z + oz + a * t1z + b * t2z - origin[2]) * vs);
-          nor.push(nx, ny, nz);
-          col.push(cr * f2, cg * f2, cb * f2);
+          nor.push(nx * 127, ny * 127, nz * 127);
+          const scale = f2 * 65535;
+          col.push(Math.round(cr * scale), Math.round(cg * scale), Math.round(cb * scale));
         }
         if (ao[0] + ao[2] < ao[1] + ao[3]) idx.push(base, base + 1, base + 3, base + 1, base + 2, base + 3);
         else idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -191,9 +197,10 @@ export class VoxelModel {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setIndex(new THREE.Uint32BufferAttribute(idx, 1));
+    // Axis normals are exact in signed bytes. Keep 16-bit linear colour for dark gradients.
+    g.setAttribute('normal', new THREE.Int8BufferAttribute(nor, 3, true));
+    g.setAttribute('color', new THREE.Uint16BufferAttribute(col, 3, true));
+    g.setIndex(idx);
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

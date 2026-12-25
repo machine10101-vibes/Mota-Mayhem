@@ -1,19 +1,29 @@
 import * as THREE from 'three';
+import { tintSoil } from './garden.js';
+import { renderScale } from './display.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import '@fontsource/press-start-2p';
 import './style.css';
+import './field.css';
+import './workshop.css';
+import './market.css';
+import { makeMeter, drawMeter } from './batch-meter.js';
+import { DRY_TIME, CURE_TIME, HANG_GRACE, VENT_START, VENT_END, PERFECT_END, batchClock, shedFocus, supplyQuote, jarDue } from './workshop.js';
+import { chooseTarget, nextWaypoint, bearing, needsWater } from './waypoints.js';
 import { createPlayer, LOOK_KEYS, LOOK_OPTIONS, normalizeLook } from './character.js';
-import { BEDS, buildWorld, SLOT_OFFSETS } from './world.js';
-import { buildCannabisSeed, buildPlant, PLANT_VS, PVS } from './plants.js';
+import { BED_NAMES, BEDS, buildWorld, SLOT_OFFSETS } from './world.js';
+import { buildCannabisSeed, PVS } from './plants.js';
+import { harvestGeometry, plantGeometry, plantMaterial, plantMesh } from './living-plant.js';
 import { VoxelModel, toMesh, voxelMaterial } from './voxel.js';
-import { buildMotaToken, buildNutrientBottle, buildRootCube, HOUSE, LOFT, MOTA_PER_G, SEED_PACK, SUPPLIES, UNLOCK, WAREHOUSE_PRICE } from './estate.js';
+import { buildMotaToken, buildNutrientBottle, buildRootCube, HOUSE, LOFT, SEED_PACK, SUPPLIES, UNLOCK, WAREHOUSE_PRICE } from './estate.js';
 import { Particles, Butterflies, Fireflies } from './fx.js';
 import { nightIntensity } from './ambience.js';
 import { STRAIN_IDS, STRAINS, seedTotal, starterSeeds, strainOf, strainPace, createHybridStrain, registerHybridStrain, hybridDefinitions, clearHybridStrains } from './strains.js';
 import { loadSave, writeSave, adoptAddress, unbindAddress } from './save.js';
-import { saleableJars, burpJar } from './economy.js';
+import { saleableJars, burpJar, orderQuote, saleQuote, jarPrice, tradeJars, gramsFor } from './economy.js';
 import { soundEnabled, setSoundEnabled, playSfx } from './audio.js';
 import { seasonForDay, weatherForDay, weatherForecast, seasonalMarketMultiplier } from './seasons.js';
+import { precipitation } from './countryside.js';
 import { weatherEffect } from './weather-fx.js';
 import { clearKleverLogin, clearSession, inKleverHandoff, isMobile, launchKleverApp, markPrompt, promptIsCooling, shortAddress, showWalletHelp, signIn } from './wallet/klever.js';
 import { accountLabel, accountProblem, clearAccountSession, createAccount, freshAccessToken, readAccountSession, rememberWallet, signInAccount } from './wallet/account.js';
@@ -32,17 +42,18 @@ function writePreference(key, value) {
 }
 
 /* ---------------------------------------------------------------- renderer */
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot') });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot') });
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.NoToneMapping;
 $('stage').appendChild(renderer.domElement);
 
 let pixelScale = Number(params.get('px')) || Number(readPreference('mm-pixel')) || 0;
-const autoScale = () => Math.max(2, Math.round(viewSize().h / 440));
+
 const bufSize = new THREE.Vector2();
 let rt = null;
 const post = new THREE.ShaderMaterial({
+  defines: { SHADING_DETAIL: coarse ? 0 : 1 },
   uniforms: {
     tColor: { value: null },
     tDepth: { value: null },
@@ -59,22 +70,35 @@ const post = new THREE.ShaderMaterial({
     varying vec2 vUv;
     float lin(float d){ float z = d * 2.0 - 1.0; return (2.0 * near * far) / (far + near - z * (far - near)); }
     float L(vec2 o){ return lin(texture2D(tDepth, vUv + o / res).x); }
+    // Compare opposing samples so the slope of a flat floor cancels out.
+    // Fade out depth discontinuities to avoid projecting distant silhouettes.
+    float crease(vec2 axis, float d) {
+      vec2 delta = vec2(d - L(axis), d - L(-axis));
+      float range = max(abs(delta.x), abs(delta.y));
+      return smoothstep(0.018, 0.19, delta.x + delta.y) * (1.0 - smoothstep(0.28, 0.62, range));
+    }
     void main(){
       vec4 c = texture2D(tColor, vUv);
       float d = L(vec2(0.0));
       float e = max(max(d - L(vec2(-1.0, 0.0)), d - L(vec2(1.0, 0.0))), max(d - L(vec2(0.0, 1.0)), d - L(vec2(0.0, -1.0))));
       float edge = smoothstep(0.03 * d + 0.45, 0.03 * d + 1.35, e);
+      // Shape the midtones without subtracting a constant from dark colours.
+      // Keep detail in the shaded side of a face and in moonlit foliage.
       vec3 col = c.rgb;
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(luma), col, 1.16);
-      // A restrained warm lift and contrast curve make the voxel palette feel richer.
-      col = (col - 0.5) * 1.06 + 0.5;
-      col += vec3(0.006, 0.005, 0.002);
-      col = mix(col, col * vec3(0.28, 0.32, 0.36), edge * 0.4);
+      col = mix(vec3(luma), col, 1.045);
+      col = max(col, vec3(0.0));
+      col = col * (1.16 + 0.08 * col) / (1.0 + 0.24 * col);
+      col *= 1.0 - edge * 0.22;
+      #if SHADING_DETAIL
+        float radius = clamp(0.055 * res.y / d, 1.0, 7.0);
+        float occlusion = crease(vec2(radius, 0.0), d) + crease(vec2(0.0, radius), d);
+        col *= 1.0 - 0.095 * occlusion;
+      #endif
       vec3 skyCol = mix(horizon, zenith, clamp(vUv.y * 1.2, 0.0, 1.0));
       col = mix(col, skyCol, smoothstep(far * 0.84, far * 0.995, d));
       vec2 q = vUv - 0.5;
-      col *= 1.0 - dot(q, q) * 0.18;
+      col *= 1.0 - dot(q, q) * 0.26;
       gl_FragColor = vec4(col, 1.0);
       #include <colorspace_fragment>
     }
@@ -92,27 +116,30 @@ function viewSize() {
 function resize() {
   const vs = viewSize();
   const chunky = pixelScale > 1;
-  const dpr = chunky ? 1 : Math.min(window.devicePixelRatio || 1, coarse ? 1.25 : 1.5);
+  const dpr = renderScale(vs.w, vs.h, window.devicePixelRatio, coarse, pixelScale);
   const ps = chunky ? pixelScale : 1;
   const w = Math.max(64, Math.floor(vs.w / ps));
   const h = Math.max(64, Math.floor(vs.h / ps));
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(w, h, false);
+  renderer.setDrawingBufferSize(w, h, dpr);
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   renderer.domElement.style.imageRendering = chunky ? 'pixelated' : 'auto';
   renderer.getDrawingBufferSize(bufSize);
-  if (rt) rt.dispose();
-  const filter = chunky ? THREE.NearestFilter : THREE.LinearFilter;
-  rt = new THREE.WebGLRenderTarget(bufSize.x, bufSize.y, {
-    minFilter: filter,
-    magFilter: filter,
-    samples: chunky ? 0 : coarse ? 2 : 4,
-    depthTexture: new THREE.DepthTexture(bufSize.x, bufSize.y),
-  });
-  post.uniforms.res.value.set(bufSize.x, bufSize.y);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  const filter = chunky ? THREE.NearestFilter : THREE.LinearFilter;
+  const lightAA = coarse || dpr > 1.5 || bufSize.x * bufSize.y > 3_700_000;
+  const samples = chunky ? 0 : Math.min(renderer.capabilities.maxSamples, lightAA ? 2 : 4);
+  if (rt?.width === bufSize.x && rt.height === bufSize.y && rt.samples === samples && rt.texture.minFilter === filter) return;
+  if (rt) rt.dispose();
+  rt = new THREE.WebGLRenderTarget(bufSize.x, bufSize.y, {
+    colorSpace: THREE.SRGBColorSpace,
+    minFilter: filter,
+    magFilter: filter,
+    samples,
+    depthTexture: new THREE.DepthTexture(bufSize.x, bufSize.y),
+  });
+  post.uniforms.res.value.copy(bufSize);
 }
 
 /* ------------------------------------------------------------------- scene */
@@ -126,22 +153,22 @@ const hemi = new THREE.HemisphereLight(0xe7f4ff, 0x7d9a52, 1.43);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0cf, 2.35);
 sun.position.set(-18, 34, 14);
-sun.target.position.set(0, 0, -3);
+sun.target.position.set(6, 1, -4);
 sun.castShadow = true;
-sun.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
-sun.shadow.radius = coarse ? 2 : 3.5;
+sun.shadow.mapSize.set(coarse ? 1536 : 2048, coarse ? 1536 : 2048);
+sun.shadow.radius = coarse ? 1.45 : 1.9;
 const sc = sun.shadow.camera;
-sc.left = -36;
-sc.right = 46;
-sc.top = 26;
-sc.bottom = -34;
+sc.left = -40;
+sc.right = 40;
+sc.top = 36;
+sc.bottom = -36;
 sc.near = 5;
 sc.far = 110;
 sun.shadow.bias = -0.00035;
-sun.shadow.normalBias = 0.04;
+sun.shadow.normalBias = 0.024;
 scene.add(sun, sun.target);
 const fill = new THREE.DirectionalLight(0xc9e2ff, 0.72);
-fill.position.set(22, 14, -18);
+fill.position.set(6, 9, 28);
 scene.add(fill);
 
 /* ------------------------------------------------------------------- state */
@@ -177,16 +204,12 @@ const slotsData = [];
 const plantMeshes = [];
 const whData = [];
 const whMeshes = [];
-const geoCache = new Map();
 const marker = new THREE.Group();
 
 const GROW = 6;
 const DUR = [7, 11, 15, 15].map((n) => n * GROW);
 const RIPE_TIME = 20 * GROW;
 const THIRST = 110;
-const DRY_TIME = 14 * GROW;
-const CURE_TIME = 16 * GROW;
-const HANG_GRACE = 10 * GROW;
 const ROOT_TIME = 12 * GROW;
 const VEG_TIME = 16 * GROW;
 const MOTHER_DUR = [8, 10].map((n) => n * GROW);
@@ -211,17 +234,6 @@ function paintLights(W = world?.warehouse) {
   if (wh) wh.color.setHex(hex);
 }
 
-function plantGeo(stage, strain) {
-  const id = strainOf(strain).id;
-  const k = stage + ':' + id;
-  let g = geoCache.get(k);
-  if (!g) {
-    g = buildPlant(stage, id).build(PLANT_VS, [0, 0, 0]);
-    geoCache.set(k, g);
-  }
-  return g;
-}
-
 let saveDirty = false;
 let saveWait = 0;
 let saveClock = 0;
@@ -241,15 +253,20 @@ function seedChoice() {
 
 function buildMarker() {
   const m = new VoxelModel();
-  const r = 38;
-  const L = 6;
+  const r = 22;
+  const L = 8;
   for (const sx of [-1, 1])
     for (const sz of [-1, 1]) {
       const x0 = sx < 0 ? -r : r - 1;
       const z0 = sz < 0 ? -r : r - 1;
       for (let i = 0; i < L; i++) {
-        m.set(sx < 0 ? -r + i : r - 1 - i, 0, z0, 0xffe66a, 0);
-        m.set(x0, 0, sz < 0 ? -r + i : r - 1 - i, 0xffe66a, 0);
+        const col = i < 2 ? 0xfffcda : 0xffca56;
+        m.set(x0-sx*i, 0, z0, col, 0);
+        m.set(x0, 0, z0-sz*i, col, 0);
+        m.set(x0-sx*i, 0, z0-sz, col, 0);
+        m.set(x0-sx, 0, z0-sz*i, col, 0);
+        m.set(x0-sx*i, 0, z0+sz, 0x653d19, 0);
+        m.set(x0+sx, 0, z0-sz*i, 0x653d19, 0);
       }
     }
   const mesh = toMesh(m, PVS, [0, 0, 0], new THREE.MeshBasicMaterial({ vertexColors: true }), false);
@@ -275,22 +292,22 @@ function spawnTokens() {
   };
   for (const mom of world.house.mothers) {
     if (!mom.locked) continue;
-    add(mom.x, 2.85, mom.z, scene, () => !motherOpen(mom), 1.05);
+    add(mom.x, 2.85, mom.z, scene, () => !motherOpen(mom), 0.58);
   }
   const lockedTrays = world.house.trays.filter((t) => t.locked);
   if (lockedTrays.length) {
     const x = lockedTrays.reduce((n, t) => n + t.x, 0) / lockedTrays.length;
-    add(x, 2.7, lockedTrays[0].z, scene, () => !trayOpen(lockedTrays[0]), 1.05);
+    add(x + 2.1, 2.32, lockedTrays[0].z, scene, () => !trayOpen(lockedTrays[0]), 0.51);
   }
   const westPots = world.house.veg.filter((v) => v.room === 'west');
   if (westPots.length) {
     const x = westPots.reduce((n, p) => n + p.x, 0) / westPots.length;
     const z = westPots.reduce((n, p) => n + p.z, 0) / westPots.length;
-    add(x, westPots[0].y + 1.65, z, world.house.upper, () => !vegOpen(westPots[0]), 1.05);
+    add(x, westPots[0].y + 1.65, z, world.house.upper, () => !vegOpen(westPots[0]), 0.58);
   }
   const breedPots = world.house.veg.filter((v) => v.room === 'center');
-  if (breedPots.length) add(0, breedPots[0].y + 1.65, -20.1, world.house.upper, () => !world.house.vegCenter, 1.05);
-  BEDS.forEach((b, bed) => add(b.x, 2.55, b.z, scene, () => !!slotsData[bed * 4]?.locked, 1.45));
+  if (breedPots.length) add(0, breedPots[0].y + 1.65, -20.1, world.house.upper, () => !world.house.vegCenter, 0.58);
+  BEDS.forEach((b, bed) => add(b.x, 1.73, b.z, scene, () => !!slotsData[bed * 4]?.locked, 0.84));
 }
 
 function updateTokens(time) {
@@ -800,9 +817,7 @@ function initSlots() {
   world.slots.forEach((s, i) => {
     const d = { state: 'empty', stage: 0, prog: 0, water: 0, waterVis: 0, stress: 0, age: 0, strain: 'bd', pop: 1, rot: ((i * 2654435761) % 628) / 100, fromClone: false, locked: (i / 4 | 0) !== 0 };
     slotsData.push(d);
-    const mesh = new THREE.Mesh(plantGeo(0, d.strain), voxelMaterial);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    const mesh = plantMesh(0, d.strain);
     mesh.position.set(s.x, s.y + 0.1, s.z);
     mesh.rotation.y = d.rot;
     mesh.visible = false;
@@ -816,9 +831,7 @@ function initWarehouse() {
   world.warehouse.slots.forEach((s, i) => {
     const d = { state: 'empty', stage: 0, prog: 0, water: 0, stress: 0, age: 0, strain: 'bd', pop: 1, fromClone: false };
     whData.push(d);
-    const mesh = new THREE.Mesh(plantGeo(0, d.strain), voxelMaterial);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    const mesh = plantMesh(0, d.strain);
     mesh.position.set(s.x, s.y, s.z);
     mesh.visible = false;
     scene.add(mesh);
@@ -833,7 +846,7 @@ function setStage(i, stage) {
   d.prog = 0;
   d.pop = 0;
   d.holdVeg = false;
-  plantMeshes[i].geometry = plantGeo(stage, d.strain);
+  plantMeshes[i].geometry = plantGeometry(stage, d.strain, d);
   if (stage >= 4) {
     d.state = 'ripening';
     d.ripe = 0;
@@ -856,7 +869,7 @@ function finishStage(d, mesh, indoor) {
     d.state = 'ripening';
     d.ripe = 0;
   }
-  mesh.geometry = plantGeo(d.stage, d.strain);
+  mesh.geometry = plantGeometry(d.stage, d.strain, d);
 }
 
 function gradeOf(d) {
@@ -867,15 +880,10 @@ function gradeOf(d) {
   return 'A';
 }
 
-function gramsFor(grade) {
-  return grade === 'AAAA' ? 9 : grade === 'AAA' ? 7 : grade === 'AA' ? 5 : 3;
-}
-
 const GREENHOUSE_PRICE = 520;
 const MOON_GARDEN_PRICE = 360;
-const PLANT_TOP = [0.82, 1.36, 1.78, 2.26, 3.28];
 const plantBits = {
-  frostGeo: new THREE.SphereGeometry(0.07, 6, 4),
+  empty: new THREE.BufferGeometry(),
   ringGeo: new THREE.RingGeometry(0.18, 0.36, 6),
   ringMat: new THREE.MeshBasicMaterial({ color: 0xe7c27a, side: THREE.DoubleSide }),
   postGeo: new THREE.BoxGeometry(0.07, 0.58, 0.07),
@@ -883,14 +891,9 @@ const plantBits = {
 };
 
 function rigPlant(mesh) {
-  mesh.material = voxelMaterial.clone();
-  const frostMat = new THREE.MeshBasicMaterial({ color: 0xf7fbee });
-  const frost = new THREE.Group();
-  for (const [x, z] of [[0.16, 0], [-0.12, 0.12], [0.02, -0.16], [0.14, 0.14]]) {
-    const dot = new THREE.Mesh(plantBits.frostGeo, frostMat);
-    dot.position.set(x, 0, z);
-    frost.add(dot);
-  }
+  mesh.material = plantMaterial.clone();
+  const frostMat = new THREE.PointsMaterial({ color: 0xf7fbee, size: 0.012, depthWrite: false });
+  const frost = new THREE.Points(plantBits.empty, frostMat);
   frost.visible = false;
   mesh.add(frost);
   const ring = new THREE.Mesh(plantBits.ringGeo, plantBits.ringMat);
@@ -936,29 +939,32 @@ function presentPlant(mesh, d, i, time, dt, anchor) {
   d.pop = Math.min(1, d.pop + dt * 2.4);
   const back = 1 + 1.70158;
   const e = 1 + back * Math.pow(d.pop - 1, 3) + 1.70158 * Math.pow(d.pop - 1, 2);
-  const sc = (0.2 + 0.8 * e) * (strainOf(d.strain).stature || 1);
-  const wide = d.topped ? 1.5 : 1;
-  const tall = d.topped ? 0.6 : 1;
-  const trim = d.lollipop ? 0.76 : 1;
-  mesh.scale.set(sc * wide * trim, sc * tall, sc * wide * trim);
+  // Only a newly planted sprout emerges from the soil. Older stages maintain
+  // their stature through the transition and expand gradually between swaps.
+  const emergence = d.stage === 0 ? 0.2 + 0.8 * e : 0.86 + 0.14 * e;
+  const progress = d.holdVeg ? 1 : d.stage === 4 ? 0 : Math.min(1, d.prog);
+  const sc = emergence * (1 + 0.09 * progress) * (strainOf(d.strain).stature || 1);
+  mesh.geometry = plantGeometry(d.stage, d.strain, d);
+  // Saved hybrids can be much taller than the base strains. Fit the canopy
+  // under the greenhouse eaves without changing the profile or growth clock.
+  const ceiling = anchor.where === 'gh' ? world.greenhouse.eaves - mesh.position.y - 0.05 : Infinity;
+  mesh.scale.setScalar(Math.min(sc, ceiling / mesh.geometry.boundingBox.max.y));
   const sway = Math.sin(time * 1.4 + i * 1.7) * 0.022 * (0.4 + d.stage * 0.3);
   const dry = d.water <= 0;
   const thirst = d.water <= 0.7;
-  mesh.rotation.z = sway + (d.trained ? 0.62 : 0);
-  mesh.rotation.x = Math.cos(time * 1.1 + i) * 0.015 * (0.4 + d.stage * 0.3) + (dry ? 0.58 : thirst ? 0.24 : 0);
+  mesh.rotation.z = sway;
+  mesh.rotation.x = Math.cos(time * 1.1 + i) * 0.015 * (0.4 + d.stage * 0.3) + (dry ? 0.24 : thirst ? 0.09 : 0);
   mesh.material.color.setHex(plantTint(d));
   const rig = mesh.userData.rig;
   if (!rig) return;
-  const top = PLANT_TOP[d.stage] || 0.8;
-  const ripe = d.state === 'ripening';
+  const ripe = d.state === 'ripening' && !!mesh.geometry.userData.frost;
   rig.frost.visible = ripe;
   if (ripe) {
     const band = trichomeBand(d.ripe || 0);
     const frostCol = band.id === 'clear' ? 0xe8fff4 : band.id === 'cloudy' ? 0xf7fbee : band.id === 'milky' ? 0xffe08a : 0xe07020;
     rig.frostMat.color.setHex(frostCol);
-    const pulse = 1 + Math.sin(time * 3 + i) * 0.15;
-    rig.frost.position.set(0, top + 0.06, 0);
-    rig.frost.scale.setScalar(pulse);
+    rig.frost.geometry = mesh.geometry.userData.frost;
+    rig.frostMat.size = 0.012 + Math.sin(time * 3 + i) * 0.001;
   }
   rig.ring.visible = !!d.lollipop;
   rig.ring.position.set(anchor.x, anchor.y + 0.08, anchor.z);
@@ -1003,13 +1009,7 @@ function updatePlants(dt, time) {
       }
       presentPlant(mesh, d, i, time, dt, s);
     }
-    d.waterVis += (Math.min(1, d.water * 3) - d.waterVis) * Math.min(1, dt * 4);
-    if (d.state === 'empty') s.patchMat.color.setRGB(1, 1, 1);
-    else if (d.water <= 0) s.patchMat.color.setHex(0xd7b07a);
-    else {
-      const t = d.waterVis;
-      s.patchMat.color.setRGB(1 - 0.62 * t, 1 - 0.48 * t, 1 - 0.22 * t);
-    }
+    d.waterVis = tintSoil(s.patchMat.color, d.state, d.water, d.waterVis, dt);
   });
   if (!world.warehouse.owned) return;
   whData.forEach((d, i) => {
@@ -1030,7 +1030,7 @@ function updatePlants(dt, time) {
           d.stage = 3;
           d.prog = 0;
           d.pop = 0;
-          mesh.geometry = plantGeo(3, d.strain);
+          mesh.geometry = plantGeometry(3, d.strain, d);
           burst(s, 0xd7b4ff);
         }
       } else if (d.state === 'ripening') {
@@ -1116,7 +1116,7 @@ function beginGrow(plot, stage, fromClone, strain) {
     d.prog = 0;
     d.pop = 0;
     const mesh = plotMesh(plot);
-    mesh.geometry = plantGeo(stage, d.strain);
+    mesh.geometry = plantGeometry(stage, d.strain, d);
     mesh.visible = true;
   }
   markDirty();
@@ -1164,15 +1164,14 @@ function actPlot(plot) {
       for (let k = 0; k < 12; k++) particles.emit({ x: s.x, y: s.y + 0.15, z: s.z, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 2, life: 0.55, size: 0.08, color: 0x6e5034, g: -9 });
     });
     updateHud();
-  } else if ((d.state === 'growing' || d.state === 'ripening') && d.water <= 0.7) {
+  } else if (needsWater(d)) {
     d.water = 1;
     P.cool = 0.75;
-    player.playAction('water');
+    splashSoil(s, 0.32);
+    player.playAction('water', s);
     playSfx('water');
     toast(d.state === 'ripening' ? 'FLOWER WATERED — RIPENING CONTINUES' : 'PLANT WATERED', 'good');
     markDirty();
-    for (let k = 0; k < 26; k++)
-      later(0.2 + k * 0.016, () => particles.emit({ x: P.x + Math.sin(P.facing) * 0.95 + (Math.random() - 0.5) * 0.15, y: 1.25, z: P.z + Math.cos(P.facing) * 0.95 + (Math.random() - 0.5) * 0.15, vx: Math.sin(P.facing) * 0.5, vy: -0.5, vz: Math.cos(P.facing) * 0.5, life: 0.5, size: 0.065, color: 0x7ec8f2, color2: 0x3f86c8, g: -9 }));
     return;
   } else if (d.state === 'growing') {
     if (d.holdVeg && !nextTrain(d)) return toast('FLIP THE WAREHOUSE TO 12/12');
@@ -1190,7 +1189,7 @@ function actPlot(plot) {
       d.trained = true;
       d.pop = 0.3;
       P.cool = 0.45;
-      player.playAction('plant');
+      player.playAction('reach');
       toast('TRAINED — BRANCHES TIED OUT', 'good');
       markDirty();
       return;
@@ -1209,7 +1208,7 @@ function actPlot(plot) {
       d.water = 1;
       d.stress = Math.max(0, d.stress - Math.max(1, d.age) * 0.15);
       P.cool = 0.45;
-      player.playAction('water');
+      player.playAction('water', s);
       toast('BLOOM FEED — FLOWER STRESS EASED', 'good');
       updateHud();
       markDirty();
@@ -1318,16 +1317,8 @@ function stationFocus() {
   };
   const shed = world.shed;
   consider(shed.door.x, shed.door.z, 'shed-door', null, 1.9);
-  if (shed.open || shed.contains(P.x, P.z)) {
-    for (const h of shed.hooks) consider(h.x, h.z + 0.4, 'hook', h, 1.35);
-    for (const j of shed.cureJars) {
-      if (!j.item) continue;
-      const burp = !!(j.item.needsBurp && !j.item.burped && !j.item.missed);
-      const missed = !!(j.item.missed && (j.item.cure || 0) < 1);
-      const explain = missed && state.wet.length === 0;
-      consider(j.x + 0.55, j.z, 'jar', j, burp ? 2.4 : explain ? 2.2 : 1.2, 0.08, burp ? 2 : explain ? 1 : 0);
-    }
-  }
+  const focus = shedFocus(shed, P, state.wet.length > 0, trackedPoint);
+  if (focus) consider(focus.x, focus.z, focus.kind, focus.ref, 2.4, 0.08, focus.rank);
   const house = world.house;
   consider(0, -13.15, 'house-door', null, 1.7);
   if (house.open || house.contains(P.x, P.z)) {
@@ -1419,11 +1410,11 @@ function actStation(f) {
       }
       state.wet.shift();
       h.item = { ...bud, t: 0, dry: 0, hold: 0, dropped: false };
-      h.mesh.geometry = world.shed.nugGeo[strainOf(bud.strain).id] || world.shed.nugGeo.bd;
+      h.mesh.geometry = harvestGeometry(bud.strain);
       h.mesh.visible = true;
       h.mesh.scale.setScalar(1);
       P.cool = 0.4;
-      player.playAction('harvest');
+      player.playAction('reach');
       toast(`${bud.grade} HUNG TO DRY`);
       updateHud();
       markDirty();
@@ -1440,6 +1431,8 @@ function actStation(f) {
     }
     slot.item = { grade: h.item.grade, grams: gramsFor(h.item.grade), strain: h.item.strain || 'bd', t: 0, cure: 0, burped: false, missed: false, needsBurp: false, sealed: false };
     slot.mesh.visible = true;
+    player.playAction('reach');
+    stationSpark(slot,0xffcb6a);
     h.item = null;
     h.mesh.visible = false;
     P.cool = 0.4;
@@ -1449,9 +1442,11 @@ function actStation(f) {
     return true;
   }
   const it = f.ref.item;
-  if (it?.needsBurp && !it.burped && !it.missed) {
+  if (jarDue(it)) {
     const result = burpJar(it);
     if (!result) return toast('WAIT FOR THE BURP WINDOW');
+    player.playAction('reach');
+    stationSpark(f.ref,result.perfect ? 0xffcf5f : 0xa9f6cc);
     if (result.upgraded) it.grams = gramsFor(it.grade);
     P.cool = 0.3;
     toast(result.perfect
@@ -1593,7 +1588,7 @@ async function refreshEnterprisePanel() {
 }
 
 function openEnterprise() {
-  if (state.mode !== 'shop') return false;
+  if (state.mode !== 'shop' || market.open) return false;
   state.mode = 'enterprise';
   $('shop').classList.add('hidden');
   $('enterprise').classList.remove('hidden');
@@ -1815,7 +1810,7 @@ function actMother(mom) {
     mom.water = 0.9;
     mom.cool = 0;
     mom.plant.visible = true;
-    mom.plant.geometry = plantGeo(0, pick.id);
+    mom.plant.geometry = plantGeometry(0, pick.id);
     mom.plant.scale.setScalar(0.5);
     P.cool = 0.55;
     player.playAction('plant');
@@ -1828,7 +1823,7 @@ function actMother(mom) {
     if (mom.water < 0.45) {
       mom.water = 1;
       P.cool = 0.55;
-      player.playAction('water');
+      player.playAction('water', mom.plant.position);
       toast('MOTHER WATERED');
       markDirty();
       return true;
@@ -1840,7 +1835,7 @@ function actMother(mom) {
   if (mom.water < 0.4) {
     mom.water = 1;
     P.cool = 0.55;
-    player.playAction('water');
+    player.playAction('water', mom.plant.position);
     toast('MOTHER WATERED');
     markDirty();
     return true;
@@ -1856,7 +1851,7 @@ function actMother(mom) {
   tray.state = 'rooting';
   tray.t = 0;
   tray.strain = mom.strain || 'bd';
-  tray.plant.geometry = plantGeo(0, tray.strain);
+  tray.plant.geometry = plantGeometry(0, tray.strain);
   tray.plant.visible = true;
   tray.plant.scale.setScalar(0.48);
   P.cool = 0.45;
@@ -1873,7 +1868,7 @@ function feedMother(mom) {
   mom.cool = 0;
   if (mom.state === 'growing') mom.prog = Math.min(0.92, (mom.prog || 0) + 0.4);
   P.cool = 0.4;
-  player.playAction('water');
+  player.playAction('water', mom.plant.position);
   toast('MOTHER FED', 'good');
   updateHud();
   markDirty();
@@ -1910,7 +1905,7 @@ function actTray(tray) {
   pot.state = 'veg';
   pot.t = 0;
   pot.strain = tray.strain || 'bd';
-  pot.plant.geometry = plantGeo(2, pot.strain);
+  pot.plant.geometry = plantGeometry(2, pot.strain);
   pot.plant.visible = true;
   tray.state = 'empty';
   tray.t = 0;
@@ -1933,7 +1928,7 @@ function actBreedPot(pot) {
     if (!strainOf(pick.id).hybrid) return toast('CROSS TWO GENETICS FIRST — THE LAB GROWS HYBRIDS');
     state.seeds[pick.id] = Math.max(0, (state.seeds[pick.id] | 0) - 1);
     pot.state = 'growing'; pot.t = 0; pot.strain = pick.id;
-    pot.plant.geometry = plantGeo(2, pick.id); pot.plant.visible = true; pot.plant.scale.setScalar(0.72);
+    pot.plant.geometry = plantGeometry(2, pick.id); pot.plant.visible = true; pot.plant.scale.setScalar(0.72);
     P.cool = 0.45; player.playAction('plant');
     toast(`${strainOf(pick.id).short} SEED CROP STARTED`, 'good');
     updateHud(); markDirty(); return true;
@@ -1968,7 +1963,7 @@ function actVeg(pot) {
     state.nutrients--;
     pot.t += VEG_TIME * 0.5;
     P.cool = 0.35;
-    player.playAction('water');
+    player.playAction('water', pot.plant.position);
     toast('VEG POT FED', 'good');
     updateHud();
     markDirty();
@@ -1988,60 +1983,158 @@ function actVeg(pot) {
   return true;
 }
 
+const market = $('market');
+const selected = {};
+let marketDay = 0;
+let marketStock = '';
+
+function marketInventory() {
+  return GRADES.map(g => state.jars[g] || 0).join('/');
+}
+
+function clearSelection() {
+  for (const grade of GRADES) selected[grade] = 0;
+}
+
 function actStand() {
   ensureBuyerOrder();
   P.cool = 0.35;
-  const order = state.buyerOrder;
-  if (order && !order.claimed && (state.jars[order.grade] | 0) >= order.count) {
-    state.jars[order.grade] -= order.count;
-    syncCuredGrams();
-    const base = Math.round(order.count * gramsFor(order.grade) * MOTA_PER_G[order.grade] * seasonalMarketMultiplier(order.day));
-    const payout = base + order.bonus;
-    order.claimed = true;
-    state.mota += payout;
-    addReputation(35, 'BUYER ORDER');
-    toast(`BUYER ORDER FILLED — +${payout} MOTA (${order.bonus} BONUS)`, 'good');
-    markDirty();
-    updateHud();
-    return true;
-  }
-  const sale = saleableJars(state.jars, order);
-  const offer = GRADES.reduce((total, grade) => {
-    const count = sale[grade] | 0;
-    total.n += count;
-    total.mota += Math.round(count * gramsFor(grade) * MOTA_PER_G[grade] * seasonalMarketMultiplier(Math.floor(dayClock) + 1));
-    return total;
-  }, { n: 0, mota: 0 });
-  if (offer.n > 0) {
-    for (const g of GRADES) state.jars[g] = Math.max(0, (state.jars[g] | 0) - (sale[g] | 0));
-    syncCuredGrams();
-    state.mota += offer.mota;
-    const held = order && !order.claimed ? Math.min(state.jars[order.grade] | 0, order.count | 0) : 0;
-    const note = held ? ` · ${held}/${order.count} ${order.grade} SAVED FOR ORDER` : '';
-    toast(`+${offer.mota} MOTA${note}`, 'good');
-    markDirty();
-    updateHud();
-    return true;
-  }
-  if (order && !order.claimed && (state.jars[order.grade] | 0) > 0) {
-    toast(`SAVING ${Math.min(state.jars[order.grade] | 0, order.count | 0)}/${order.count} ${order.grade} FOR BUYER ORDER`);
-    return true;
-  }
-  if (seedTotal(state.seeds) < 4) {
-    if (state.mota < SEED_PACK.cost) return toast(`NEED ${SEED_PACK.cost} MOTA FOR SEEDS`);
-    state.mota -= SEED_PACK.cost;
-    const pack = STRAIN_IDS.slice().sort((a, b) => (state.seeds[a] | 0) - (state.seeds[b] | 0) || STRAIN_IDS.indexOf(a) - STRAIN_IDS.indexOf(b)).slice(0, SEED_PACK.n);
-    for (const id of pack) state.seeds[id] = (state.seeds[id] | 0) + 1;
-    toast(`+1 ${pack.map((id) => strainOf(id).short).join('  +1 ')}`, 'good');
-    updateHud();
-    markDirty();
-    return true;
-  }
-  toast('CURE JARS, THEN SELL THEM FOR MOTA');
+  setInv(false);
+  setTasksOpen(false);
+  state.mode = 'shop';
+  $('touch').classList.add('hidden');
+  prompt.style.display = 'none';
+  clearSelection();
+  marketDay = state.buyerOrder.day;
+  renderMarket();
+  market.showModal();
   return true;
 }
 
-const BED_NAMES = ['W HOUSE', 'W MID', 'W GATE', 'E HOUSE', 'E MID', 'E GATE'];
+function renderMarket(note = '') {
+  const order = state.buyerOrder;
+  const rate = seasonalMarketMultiplier(order.day);
+  const calendar = seasonForDay(order.day);
+  const quote = orderQuote(state.jars,order,rate);
+  const sale = saleQuote(state.jars,order,rate,selected);
+  marketStock = marketInventory();
+  $('market-wallet').textContent = state.mota+' MOTA';
+  $('market-day').textContent = 'Day '+order.day+' · '+calendar.event.name+' · '+Math.round(rate*100)+'%';
+  $('trade-buyer').textContent = order.customer || buyerClient().name;
+  $('order-progress').textContent = order.claimed ? 'Delivered · Next order at dawn' :
+    quote.held+' / '+order.count+' grade '+order.grade+' reserved';
+  $('order-fill').style.width = (order.claimed ? 100 : quote.held/order.count*100)+'%';
+  $('order-value').textContent = order.claimed ? 'Earned '+quote.payout+' MOTA · +35 REP' :
+    quote.base+' MOTA + '+order.bonus+' bonus · +35 REP';
+  $('deliver').disabled = !quote.ready;
+  $('deliver').textContent = order.claimed ? 'Order complete' : quote.ready ? 'Deliver · +'+quote.payout+' MOTA' :
+    'Need '+(order.count-quote.held)+' more '+order.grade;
+  const low = seedTotal(state.seeds) < 4;
+  $('resupply').disabled = !low || state.mota < SEED_PACK.cost;
+  $('resupply').querySelector('span').textContent = !low ? 'Available below 4 seeds' :
+    state.mota < SEED_PACK.cost ? 'Need '+(SEED_PACK.cost-state.mota)+' more MOTA' : 'Buy '+SEED_PACK.n+' · '+SEED_PACK.cost+' MOTA';
+  for (const grade of GRADES) {
+    const row = $('grade-'+grade);
+    const free = sale.free[grade];
+    const count = selected[grade];
+    row.querySelector('small').textContent = free+' available · '+(count ? jarPrice(grade,count,rate)+' total' : jarPrice(grade,1,rate)+' for 1');
+    row.querySelector('output').textContent = count;
+    row.querySelector('[data-step="-1"]').disabled = !count;
+    row.querySelector('[data-step="1"]').disabled = count >= free;
+  }
+  const all = GRADES.every(g => selected[g] === sale.free[g]);
+  $('trade-all').disabled = !sale.n && all;
+  $('trade-all').textContent = all && sale.n ? 'Clear' : 'Select all';
+  $('trade-count').textContent = sale.n+' jar'+(sale.n === 1 ? '' : 's')+' selected';
+  $('trade-value').textContent = '+'+sale.mota+' MOTA';
+  $('sell-jars').disabled = !sale.n;
+  $('trade-note').textContent = note || (quote.held ? 'Reserved jars stay in your bag until you deliver.' : 'Select a quantity to see the exact sale price.');
+}
+
+function refreshMarket() {
+  if (!market.open) return false;
+  if (marketDay !== state.buyerOrder.day) {
+    marketDay = state.buyerOrder.day;
+    clearSelection();
+    renderMarket('New day · Check the new order and prices before selling.');
+    return true;
+  }
+  if (marketStock !== marketInventory()) renderMarket('A new jar finished curing. Stock updated.');
+  return false;
+}
+
+function marketAction(action) {
+  if (state.mode !== 'shop' || !market.open || refreshMarket()) return;
+  if (action === 'seeds') {
+    if (seedTotal(state.seeds) >= 4 || state.mota < SEED_PACK.cost) return;
+    const pack = STRAIN_IDS.slice().sort((a,b) => (state.seeds[a] || 0) - (state.seeds[b] || 0)).slice(0, SEED_PACK.n);
+    state.mota -= SEED_PACK.cost;
+    for (const id of pack) state.seeds[id] = (state.seeds[id] || 0) + 1;
+    renderMarket('Seeds added · '+pack.map(id => strainOf(id).short).join(' / '));
+  } else {
+    const result = tradeJars(state,marketDay,seasonalMarketMultiplier(marketDay),action);
+    if (!result) return;
+    syncCuredGrams();
+    const balance = state.mota;
+    if (result.reputation) addReputation(result.reputation,'BUYER ORDER');
+    else clearSelection();
+    const bonus = state.mota-balance;
+    const message = result.reputation ? 'Order delivered · +35 REP' : 'Sold '+result.n+' jar'+(result.n === 1 ? '' : 's');
+    renderMarket(message+' · +'+result.mota+' MOTA'+(bonus ? ' · Rank bonus +'+bonus : ''));
+  }
+  updateHud();
+  markDirty();
+}
+
+function bindMarket() {
+  for (const grade of GRADES) {
+    const row = document.createElement('div');
+    row.id = 'grade-'+grade;
+    row.className = 'grade-row';
+    row.innerHTML = `<i class="trade-jar" aria-hidden="true"></i>
+      <div><strong>${grade}</strong><small></small></div>
+      <button type="button" data-step="-1" aria-label="Remove one ${grade} jar">−</button>
+      <output aria-label="${grade} jars selected">0</output>
+      <button type="button" data-step="1" aria-label="Add one ${grade} jar">+</button>`;
+    row.addEventListener('click',e => {
+      const step = Number(e.target.dataset.step);
+      if (!step || refreshMarket()) return;
+      const free = saleableJars(state.jars,state.buyerOrder)[grade];
+      selected[grade] = Math.max(0,Math.min(free,selected[grade]+step));
+      renderMarket();
+    });
+    $('trade-rows').append(row);
+  }
+  $('trade-all').addEventListener('click',() => {
+    if (refreshMarket()) return;
+    const free = saleableJars(state.jars,state.buyerOrder);
+    if (GRADES.every(g => selected[g] === free[g])) clearSelection();
+    else Object.assign(selected,free);
+    renderMarket();
+  });
+  $('deliver').addEventListener('click',() => marketAction('order'));
+  $('sell-jars').addEventListener('click',() => marketAction(selected));
+  $('resupply').addEventListener('click',() => marketAction('seeds'));
+  $('market-close').addEventListener('click',closeShop);
+  market.addEventListener('cancel',e => { e.preventDefault(); closeShop(); });
+}
+
+
+// Stagger the bursts so each plant reached by a tap is visible from above.
+function splashSoil(slot, delay) {
+  later(delay, () => {
+    for (let i = 0; i < 16; i++) {
+      const angle = i * Math.PI / 8;
+      const speed = i % 2 ? 0.72 : 1.15;
+      particles.emit({
+        x: slot.x + Math.cos(angle) * 0.32, y: slot.y + 0.12, z: slot.z + Math.sin(angle) * 0.32,
+        vx: speed * Math.cos(angle), vy: 2.2 + (i % 3) * 0.5, vz: speed * Math.sin(angle),
+        life: 0.56, size: i % 2 ? 0.09 : 0.13, color: i % 2 ? 0x4ecaff : 0xdbffff,
+        color2: 0x308bcc, g: -10,
+      });
+    }
+  });
+}
 
 function actSpigot(tap) {
   const bed = tap.bed;
@@ -2051,21 +2144,24 @@ function actSpigot(tap) {
   for (let k = 0; k < 4; k++) {
     const d = slotsData[bed * 4 + k];
     if (d.state !== 'growing' && d.state !== 'ready' && d.state !== 'ripening') continue;
-    if (d.state === 'growing') growing++;
-    if (d.state === 'growing' && d.water <= 0.7) {
+    if (d.state === 'growing' || d.state === 'ripening') growing++;
+    if (needsWater(d)) {
       d.water = 1;
+      splashSoil(world.slots[bed * 4 + k], 0.18 + n * 0.1);
       n++;
     }
   }
   P.cool = 0.45;
-  player.playAction('water');
+  if (!n) return toast(growing ? 'BED IS WATERED' : 'NOTHING TO WATER');
+  player.playAction('tap');
+  playSfx('water');
   const dx = Math.sign(BEDS[bed].x - tap.x) || 1;
   for (let k = 0; k < 18; k++) {
     later(k * 0.028, () =>
       particles.emit({
-        x: tap.x + dx * 0.25,
-        y: 0.95,
-        z: tap.z,
+        x: tap.outlet.x,
+        y: tap.outlet.y,
+        z: tap.outlet.z,
         vx: dx * (1.1 + Math.random() * 0.8),
         vy: 1.3 + Math.random() * 0.7,
         vz: (Math.random() - 0.5) * 0.9,
@@ -2077,7 +2173,6 @@ function actSpigot(tap) {
       }),
     );
   }
-  if (!n) return toast(growing ? 'BED IS WATERED' : 'NOTHING TO WATER');
   toast(n > 1 ? `WATERED ${n}` : 'PLANT WATERED', 'good');
   markDirty();
   updateHud();
@@ -2123,32 +2218,68 @@ function actBuyWarehouse() {
   return true;
 }
 
-// World-space status meters: shared geometry, one small meter per occupied station.
-const processingBarGeo = new THREE.PlaneGeometry(0.46, 0.065);
-const processingBackMat = new THREE.MeshBasicMaterial({ color: 0x172126, depthTest: true });
-const processingColors = [0x60bfff, 0x76ef91, 0xffb44c, 0xff6464, 0xc7a0ff].map(color => new THREE.MeshBasicMaterial({ color }));
-function processingMeter(station, progress, status, visible) {
-  if (!station.meter && !visible) return;
-  if (!station.meter) {
-    const group = new THREE.Group();
-    const back = new THREE.Mesh(processingBarGeo, processingBackMat);
-    const fill = new THREE.Mesh(processingBarGeo, processingColors[0]);
-    fill.position.z = 0.003;
-    group.add(back, fill);
-    station.mesh.parent.add(group);
-    station.meter = { group, fill };
+function stationSpark(jar,color) {
+  for (let i=0;i<14;i++) {
+    const a = Math.PI*i/7;
+    particles.emit({x:jar.x, y:1.45, z:jar.z, vx:Math.sin(a)*0.6, vz:Math.cos(a)*0.6,
+      vy:0.9+(i%4)*0.4, g:-2, life:0.5, size:0.06, color, color2:0xffffdb});
   }
-  const { group, fill } = station.meter;
-  group.visible = visible;
-  if (!visible) return;
-  group.position.copy(station.mesh.position);
-  group.position.y += station.nug ? 0.65 : 0.48;
-  group.quaternion.copy(camera.quaternion);
-  const p = Math.max(0.02, Math.min(1, progress));
-  fill.scale.x = p;
-  fill.position.x = -0.23 * (1 - p);
-  fill.material = processingColors[status];
 }
+
+function processingMeter(station, progress, status, visible) {
+  if (!visible) {
+    if (station.meter) station.meter.group.visible = false;
+    return;
+  }
+  const meter = station.meter ??= makeMeter(station.mesh.parent);
+  const face = meter.group;
+  face.visible = true;
+  face.position.copy(station.mesh.position);
+  face.position.y += station.mesh.geometry.boundingBox.max.y * station.mesh.scale.y + (station.nug ? 0.46 : 0.26);
+  const active = station === currentBatch;
+  const size = station.nug ? 0.39 : 0.31;
+  face.scale.setScalar(size * (active ? 1.36 : 1) * (status === 2 ? 1 + 0.06*Math.sin(cam.t*5) : 1));
+  drawMeter(meter,progress,status,active);
+}
+
+// Keep a compact shed summary in view without covering the walking lane.
+let currentBatch = null;
+function updateBench(shed, inside) {
+  const panel = $('bench-status');
+  panel.hidden = !inside || state.mode !== 'play';
+  if (panel.hidden) return;
+  const hooks = shed.hooks.filter(h => h.item);
+  const jars = shed.cureJars.filter(j => j.item);
+  const ready = hooks.filter(h => h.item.dry >= 1).length;
+  const due = jars.filter(j => jarDue(j.item)).length;
+  const update = (id,count,verb,actions,passive) => {
+    const btn = $(id);
+    const text = actions ? verb+' '+actions : passive;
+    const number = (verb === 'JAR' ? 'Rack ' : 'Shelf ')+count+'/12';
+    if (btn.firstElementChild.textContent !== number) btn.firstElementChild.textContent = number;
+    if (btn.lastElementChild.textContent !== text) btn.lastElementChild.textContent = text;
+    if (btn.disabled !== !actions) btn.disabled = !actions;
+    const pressed = String(trackedVerb === verb);
+    if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed',pressed);
+  };
+  update('rack-pin',hooks.length,'JAR',jars.length<12 ? ready : 0,ready ? 'JARS FULL' : 'DRYING');
+  update('shelf-pin',jars.length,'BURP',due,'CURING');
+}
+function showBatch(st) {
+  const it = st?.ref?.item;
+  currentBatch = it && (st.kind === 'hook' || st.kind === 'jar') ? st.ref : null;
+  const panel = $('batch-info');
+  panel.hidden = !currentBatch;
+  if (!currentBatch) return;
+  const hook = st.kind === 'hook';
+  const clock = batchClock(it,hook);
+  const label = strainOf(it.strain).name+' · '+it.grade;
+  const info = clock.label + (clock.seconds == null ? '' : ' '+clock.seconds+'s');
+  if (panel.firstElementChild.textContent !== label) panel.firstElementChild.textContent = label;
+  if (panel.lastElementChild.textContent !== info) panel.lastElementChild.textContent = info;
+  if (panel.dataset.tone !== clock.tone) panel.dataset.tone = clock.tone;
+}
+
 function updateShed(dt) {
   const shed = world?.shed;
   if (!shed) return;
@@ -2157,7 +2288,11 @@ function updateShed(dt) {
   shed.doorL.rotation.y += (swing - shed.doorL.rotation.y) * k;
   shed.doorR.rotation.y += (-swing - shed.doorR.rotation.y) * k;
   const nearDoor = (shed.door.x - P.x) ** 2 + (shed.door.z - P.z) ** 2 < 2.8 * 2.8;
-  shed.roof.visible = !(shed.open && (shed.contains(P.x, P.z) || nearDoor));
+  const insideShed = shed.contains(P.x, P.z);
+  currentBatch = insideShed ? shedFocus(shed,P,state.wet.length>0,trackedPoint)?.ref : null;
+  shed.roof.visible = !(insideShed || (shed.open && nearDoor));
+  shed.glow.visible = !shed.roof.visible;
+  shed.front.visible = shed.doorL.visible = shed.doorR.visible = !insideShed;
   for (const h of shed.hooks) {
     const it = h.item;
     if (!it) { processingMeter(h, 0, 0, false); continue; }
@@ -2176,7 +2311,9 @@ function updateShed(dt) {
     }
     const sway = Math.sin(cam.t * 1.6 + h.x) * 0.04;
     h.mesh.rotation.z = sway;
-    h.mesh.scale.setScalar(1.2 + 0.35 * (1 - it.dry));
+    h.mesh.material.color.setHex(it.dropped ? 0xcb885e : it.dry >= 1 ? 0xffdd98 : 0xffffff);
+    h.mesh.material.emissive.setHex(h === currentBatch ? 0x39260d : 0x000000);
+    h.mesh.scale.setScalar(0.9 + 0.18 * (1 - it.dry));
     processingMeter(h, it.dry, it.dropped ? 3 : it.dry >= 1 ? 1 : 0, !shed.roof.visible);
   }
   for (const j of shed.cureJars) {
@@ -2184,15 +2321,17 @@ function updateShed(dt) {
     if (!it || it.sealed) { processingMeter(j, 0, 0, false); continue; }
     it.t += dt;
     it.cure = Math.min(1, it.t / CURE_TIME);
-    if (it.cure >= 0.4 && it.cure < 0.62 && !it.burped && !it.missed) it.needsBurp = true;
-    if (it.cure >= 0.62 && it.needsBurp && !it.burped) {
+    if (it.cure >= VENT_START && it.cure < VENT_END && !it.burped && !it.missed) it.needsBurp = true;
+    if (it.cure >= VENT_END && it.needsBurp && !it.burped) {
       it.missed = true;
       it.needsBurp = false;
       if (applyGradeDrop(it)) toast('MISSED THE BURP — GRADE DROPPED');
       markDirty();
     }
     const urgent = it.needsBurp && !it.burped && !it.missed;
-    j.mesh.scale.setScalar(1.4 + (urgent ? 0.08 * (1 + Math.sin(cam.t * 6)) : 0));
+    j.mesh.material.emissive.setHex(urgent ? 0xb24c05 : it.burped ? 0x0a442a : 0x0b0e26);
+    j.mesh.material.emissiveIntensity = urgent ? 0.56 + 0.22*Math.sin(cam.t*6) : 0.35;
+    j.mesh.scale.setScalar(1.4);
     processingMeter(j, it.cure, it.missed ? 3 : urgent ? 2 : it.burped ? 1 : 4, !shed.roof.visible);
     if (it.cure >= 1) {
       processingMeter(j, 0, 0, false);
@@ -2207,6 +2346,7 @@ function updateShed(dt) {
       markDirty();
     }
   }
+  updateBench(shed,insideShed);
   const house = world.house;
   const W = world.warehouse;
   const swingK = 1 - Math.exp(-dt * 10);
@@ -2230,7 +2370,7 @@ function updateShed(dt) {
           toast(`${strainOf(mom.strain).short} MOTHER IS READY`, 'good');
           markDirty();
         }
-        mom.plant.geometry = plantGeo(mom.stage, mom.strain);
+        mom.plant.geometry = plantGeometry(mom.stage, mom.strain);
       }
       mom.plant.scale.setScalar((mom.state === 'mother' ? 1.2 : 0.5 + mom.stage * 0.28 + mom.prog * 0.1) * (strainOf(mom.strain).stature || 1));
     } else if (mom.state === 'mother') {
@@ -2244,7 +2384,7 @@ function updateShed(dt) {
     tray.t += dt;
     if (tray.t >= ROOT_TIME) {
       tray.state = 'ready';
-      tray.plant.geometry = plantGeo(1, tray.strain || 'bd');
+      tray.plant.geometry = plantGeometry(1, tray.strain || 'bd');
       toast(`${strainOf(tray.strain).short} CLONE ROOTED — MOVE IT TO VEG`, 'good');
       markDirty();
     }
@@ -2276,18 +2416,26 @@ function updateShed(dt) {
   const nearWh = W.owned && W.open && Math.abs(P.z) < 2.1 && P.x > 20.4 && P.x < 25.2;
   W.roof.visible = !(W.owned && (W.contains(P.x, P.z) || (W.open && nearWh)));
   W.forSale.visible = !W.owned;
-  world.lot.mesh.visible = !W.owned;
+  world.lot.mesh.visible = !W.owned && !insideShed;
+  const gh = world.greenhouse;
+  gh.canopy.visible = !(gh.owned && gh.contains(P.x, P.z));
   const scenery = world.scenery;
   if (scenery) {
     const inH = house.contains(P.x, P.z);
-    scenery.lamps.down.intensity = inH && P.y < 2.15 ? 6.5 : 0;
-    scenery.lamps.loft.intensity = inH && P.y > 1.55 ? 5.5 : 0;
+    // Share the downstairs light with the shed to keep the light count fixed.
+    const { down, loft } = scenery.lamps;
+    const roomX = THREE.MathUtils.clamp(P.x, -11, 11);
+    if (insideShed) down.position.set(16, 3.1, THREE.MathUtils.clamp(P.z-1, -10, -5));
+    else down.position.set(roomX, 3.3, -19.45);
+    if (down.userData.shed !== insideShed) {
+      down.userData.shed = insideShed;
+      down.color.setHex(insideShed ? 0xffce8c : 0xffebc4);
+    }
+    down.intensity = insideShed ? 15 : inH && P.y < 2.15 ? 10 : 0;
+    loft.position.set(roomX, LOFT.y+2.25, -19.65);
+    loft.intensity = inH && P.y > 1.55 ? 9 : 0;
     scenery.lamps.wh.intensity = W.owned && W.contains(P.x, P.z) ? 7 : 0;
-    const time = performance.now() / 1000;
     for (const fan of scenery.fans) fan.rotation.z += dt * 9;
-    scenery.bulbs.forEach((b, i) => {
-      b.scale.setScalar(0.9 + Math.sin(time * 2.4 + i * 1.7) * 0.1);
-    });
   }
 }
 
@@ -2314,15 +2462,16 @@ function cannabisSeedGeo(id) {
   return geo;
 }
 
+const ICON_SIZE = 144;
 function ensureBagView() {
   if (bagView) return bagView;
-  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
-  renderer.setSize(80, 80, false);
+  renderer.setSize(ICON_SIZE, ICON_SIZE, false);
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xfff6e0, 0x24331c, 1.2));
-  const sun = new THREE.DirectionalLight(0xfff3d2, 1.45);
+  scene.add(new THREE.HemisphereLight(0xfff6e0, 0x9da1af, 1.65));
+  const sun = new THREE.DirectionalLight(0xfff3d2, 2.1);
   sun.position.set(2.4, 4.2, 3.2);
   scene.add(sun);
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), voxelMaterial);
@@ -2374,12 +2523,17 @@ function addBagSlot(grid, item) {
   if (bagFilter !== 'all' && item.category !== bagFilter) return;
   const el = document.createElement(item.select ? 'button' : 'div');
   if (item.select) el.type = 'button';
+  if (item.select) {
+    el.setAttribute('aria-pressed',String(item.on));
+    el.title = strainOf(item.id).name;
+    el.style.setProperty('--seed',budHex(strainOf(item.id).bud[0]));
+  }
   el.className = 'bag-slot' + (item.on ? ' on' : '');
   const canvas = document.createElement('canvas');
-  canvas.width = 80;
-  canvas.height = 80;
+  canvas.width = ICON_SIZE;
+  canvas.height = ICON_SIZE;
   const name = document.createElement('span');
-  name.textContent = item.label;
+  name.textContent = item.select ? strainOf(item.id).name : item.label;
   const count = document.createElement('b');
   count.textContent = String(item.count);
   el.append(canvas, name, count);
@@ -2394,7 +2548,7 @@ function addBagSlot(grid, item) {
   }
   grid.append(el);
   const frame = iconFrame(item.geo, item.pad);
-  bagIcons.push({ canvas, ctx: canvas.getContext('2d'), geo: item.geo, frame, phase: bagIcons.length * 0.7, rock: !!item.rock });
+  bagIcons.push({ canvas, ctx: canvas.getContext('2d'), geo: item.geo, material: item.material || voxelMaterial, frame, phase: bagIcons.length * 0.7, rock: !!item.rock });
 }
 
 function paintBag(pick) {
@@ -2412,7 +2566,7 @@ function paintBag(pick) {
   }
   const clones = new Map();
   for (const c of state.clones) clones.set(c.strain, (clones.get(c.strain) || 0) + 1);
-  for (const [id, n] of clones) addBagSlot(grid, { category: 'seeds', label: `${strainOf(id).short} CLONE`, count: n, geo: plantGeo(2, id) });
+  for (const [id, n] of clones) addBagSlot(grid, { category: 'seeds', label: `${strainOf(id).short} CLONE`, count: n, geo: plantGeometry(2, id), material: plantMaterial });
   const wet = new Map();
   for (const bud of state.wet) {
     const key = `${bud.strain}:${bud.grade}`;
@@ -2420,23 +2574,24 @@ function paintBag(pick) {
   }
   for (const [key, n] of wet) {
     const [id, grade] = key.split(':');
-    const geo = world?.shed?.nugGeo?.[id];
-    if (!geo) continue;
-    addBagSlot(grid, { category: 'harvest', label: `${strainOf(id).short} ${grade}`, count: n, geo });
+    const geo = harvestGeometry(id);
+    addBagSlot(grid, { category: 'harvest', label: `${strainOf(id).short} ${grade}`, count: n, geo, material: plantMaterial });
   }
-  const jarGeo = world?.shed?.cureJars?.[0]?.mesh?.geometry;
-  if (jarGeo) {
+  const jar = world?.shed?.cureJars?.[0]?.mesh;
+  if (jar) {
     for (const grade of ['AAAA', 'AAA', 'AA', 'A']) {
       const n = state.jars[grade] | 0;
-      if (n) addBagSlot(grid, { category: 'harvest', label: grade, count: n, geo: jarGeo });
+      if (n) addBagSlot(grid, { category: 'harvest', label: grade, count: n, geo: jar.geometry, material: jar.material });
     }
   }
   if (state.nutrients > 0) addBagSlot(grid, { category: 'supplies', label: 'FEED', count: state.nutrients | 0, geo: feedGeo });
   if (state.cubes > 0) addBagSlot(grid, { category: 'supplies', label: 'CUBE', count: state.cubes | 0, geo: cubeGeo });
-  if (!grid.childElementCount) {
+  const stacks = grid.childElementCount;
+  $('bag-hint').textContent = stacks + (stacks === 1 ? ' ITEM TYPE' : ' ITEM TYPES');
+  if (!stacks) {
     const empty = document.createElement('p');
     empty.className = 'bag-empty';
-    empty.textContent = 'BAG IS EMPTY';
+    empty.textContent = bagFilter === 'all' ? 'Your bag is empty' : 'Nothing in this category yet';
     grid.append(empty);
   }
 }
@@ -2445,30 +2600,36 @@ function renderBagIcons(time) {
   if (!bagIcons.length || $('inv').classList.contains('hidden')) return;
   const view = ensureBagView();
   for (const icon of bagIcons) {
-    view.mesh.geometry = icon.geo;
-    view.mesh.position.copy(icon.frame.center).multiplyScalar(-1);
-    view.pivot.rotation.y = icon.rock ? Math.sin(time * 0.7 + icon.phase) * 0.4 : time * 0.55 + icon.phase;
-    view.camera.position.copy(icon.frame.cam);
-    const half = icon.frame.half;
-    view.camera.left = -half;
-    view.camera.right = half;
-    view.camera.top = half;
-    view.camera.bottom = -half;
-    view.camera.lookAt(0, 0, 0);
-    view.camera.updateProjectionMatrix();
-    view.renderer.render(view.scene, view.camera);
-    icon.ctx.clearRect(0, 0, 80, 80);
-    icon.ctx.drawImage(view.renderer.domElement, 0, 0);
+    renderItem(view, icon, icon.rock ? Math.sin(time * 0.7 + icon.phase) * 0.4 : time * 0.55 + icon.phase);
   }
+}
+
+function renderItem(view,icon,yaw) {
+  view.mesh.geometry = icon.geo;
+  view.mesh.material = icon.material;
+  view.mesh.position.copy(icon.frame.center).multiplyScalar(-1);
+  view.pivot.rotation.y = yaw;
+  view.camera.position.copy(icon.frame.cam);
+  const half = icon.frame.half;
+  view.camera.left = -half;
+  view.camera.right = half;
+  view.camera.top = half;
+  view.camera.bottom = -half;
+  view.camera.lookAt(0, 0, 0);
+  view.camera.updateProjectionMatrix();
+  view.renderer.render(view.scene, view.camera);
+  icon.ctx.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
+  icon.ctx.drawImage(view.renderer.domElement, 0, 0);
 }
 
 const taskRows = new Map();
 let taskSig = '';
 let tasksOpen = false;
 
-function addTask(rank, verb, place, n = 1) {
+function addTask(rank, verb, place, n = 1, point, zone = 'YARD', height) {
   let row = taskRows.get(verb);
-  if (!row) taskRows.set(verb, (row = { rank, verb, places: new Map() }));
+  if (!row) taskRows.set(verb, (row = { rank, verb, places: new Map(), targets: [] }));
+  if (point) row.targets.push({point, zone, height, rank, label: zone === 'YARD' ? BED_NAMES[point.bed] || place : zone});
   row.rank = Math.min(row.rank, rank);
   row.places.set(place, (row.places.get(place) || 0) + n);
 }
@@ -2483,42 +2644,43 @@ function collectTasks() {
   taskRows.clear();
   const house = world.house;
   const shed = world.shed;
-  const eachPlot = (list, place, beds) => {
-    for (const d of list) {
+  const eachPlot = (list, place, beds, slots) => {
+    for (const [i, d] of list.entries()) {
       if (!d || d.locked || d.state === 'empty') continue;
+      const plotTask = (rank, verb) => addTask(rank,verb,place,1,slots[i],place);
+      if (needsWater(d)) {
+        if (!beds) plotTask(d.water <= 0 ? 0 : 2, 'WATER');
+        continue;
+      }
       if (d.state === 'ready' || d.state === 'ripening') {
         const band = d.state === 'ripening' ? trichomeBand(d.ripe || 0) : null;
-        if (!band || band.pick) addTask(1, 'HARVEST', place);
-        else addTask(4, band.id === 'amber' ? 'HARVEST LATE' : 'HARVEST EARLY', place);
+        if (!band || band.pick) plotTask(1, 'HARVEST');
+        else plotTask(4, band.id === 'amber' ? 'HARVEST LATE' : 'HARVEST EARLY');
         continue;
       }
       if (d.state !== 'growing') continue;
-      if (d.water <= 0.7) {
-        if (!beds) addTask(d.water <= 0 ? 0 : 2, 'WATER', place);
-        continue;
-      }
       const step = nextTrain(d);
-      if (step === 'top') addTask(3, 'TOP', place);
-      else if (step === 'train') addTask(3, 'TRAIN', place);
-      else if (step === 'lolli') addTask(3, 'LOLLIPOP', place);
-      else if (d.holdVeg || (place === 'WAREHOUSE' && d.stage >= 3 && world.warehouse.lights !== 'flower')) addTask(3, 'FLIP 12/12', 'WAREHOUSE');
-      else if (d.stage >= 3 && state.nutrients > 0) addTask(6, 'BLOOM FEED', place);
+      if (step === 'top') plotTask(3, 'TOP');
+      else if (step === 'train') plotTask(3, 'TRAIN');
+      else if (step === 'lolli') plotTask(3, 'LOLLIPOP');
+      else if (d.holdVeg || (place === 'WAREHOUSE' && d.stage >= 3 && world.warehouse.lights !== 'flower')) addTask(3, 'FLIP 12/12', 'WAREHOUSE',1,world.warehouse.lightSwitch,'WAREHOUSE',1.2);
+      else if (d.stage >= 3 && state.nutrients > 0) plotTask(6, 'BLOOM FEED');
     }
   };
   const yardCount = slotsData.length - world.greenhouse.slots.length;
-  eachPlot(slotsData.slice(0, yardCount), 'YARD', true);
-  if (world.greenhouse.owned) eachPlot(slotsData.slice(yardCount), 'GLASSHOUSE', false);
-  if (world.warehouse.owned) eachPlot(whData, 'WAREHOUSE', false);
+  eachPlot(slotsData.slice(0, yardCount), 'YARD', true, world.slots);
+  if (world.greenhouse.owned) eachPlot(slotsData.slice(yardCount), 'GLASSHOUSE', false, world.greenhouse.slots);
+  if (world.warehouse.owned) eachPlot(whData, 'WAREHOUSE', false, world.warehouse.slots);
   BEDS.forEach((_, bed) => {
     let n = 0;
     let dry = false;
     for (let k = 0; k < 4; k++) {
       const d = slotsData[bed * 4 + k];
-      if (!d || d.locked || d.state !== 'growing' || d.water > 0.7) continue;
+      if (!d || !needsWater(d)) continue;
       n++;
       if (d.water <= 0) dry = true;
     }
-    if (n) addTask(dry ? 0 : 2, 'WATER BED', BED_NAMES[bed], n);
+    if (n) addTask(dry ? 0 : 2, 'WATER BED', BED_NAMES[bed], n, world.scenery.spigots[bed], 'YARD', 1.15);
   });
 
   for (const mom of house.mothers) {
@@ -2526,44 +2688,45 @@ function collectTasks() {
     const thirsty = mom.state === 'growing' ? mom.water < 0.45 : mom.water < 0.4;
     const name = strainOf(mom.strain).short;
     if (thirsty) {
-      addTask(mom.water <= 0 ? 0 : 2, 'WATER', 'MOTHER');
+      addTask(mom.water <= 0 ? 0 : 2, 'WATER', 'MOTHER',1,mom,'HOUSE',1.7);
       continue;
     }
     if (state.nutrients > 0 && (mom.state === 'growing' || mom.cool > 0)) {
-      addTask(6, 'FEED', 'MOTHER');
+      addTask(6, 'FEED', 'MOTHER',1,mom,'HOUSE',1.7);
       continue;
     }
     if (mom.state === 'mother' && mom.cool <= 0) {
-      if (house.trays.some((t) => t.state === 'empty' && trayOpen(t))) addTask(5, 'TAKE CUTTING', name);
+      if (house.trays.some((t) => t.state === 'empty' && trayOpen(t))) addTask(5, 'TAKE CUTTING', name,1,mom,'HOUSE',1.7);
       else if (!house.tube2 && state.mota >= UNLOCK.tube) addTask(7, 'UNLOCK TUBES', `${UNLOCK.tube} MOTA`);
     }
   }
 
-  let rooted = 0;
+  const rooted = [];
   for (const tray of house.trays) {
     if (!trayOpen(tray)) continue;
     const name = strainOf(tray.strain).short;
-    if (tray.state === 'ready') rooted++;
-    else if (tray.state === 'rooting' && state.cubes > 0) addTask(5, 'ROOT CUBE', name);
-    else if (tray.state === 'rooting' && state.nutrients > 0) addTask(6, 'FEED', 'TUBE');
+    if (tray.state === 'ready') rooted.push(tray);
+    else if (tray.state === 'rooting' && state.cubes > 0) addTask(5, 'ROOT CUBE', name,1,tray,'HOUSE',1.8);
+    else if (tray.state === 'rooting' && state.nutrients > 0) addTask(6, 'FEED', 'TUBE',1,tray,'HOUSE',1.8);
   }
-  if (rooted) {
+  if (rooted.length) {
     const openPot = house.veg.some((v) => v.room !== 'center' && vegOpen(v) && v.state === 'empty');
-    if (openPot) addTask(4, 'MOVE TO VEG', 'HOUSE', rooted);
+    if (openPot) for (const tray of rooted) addTask(4, 'MOVE TO VEG', 'HOUSE',1,tray,'HOUSE',1.8);
     else if (!house.vegWest && state.mota >= UNLOCK.vegWest) addTask(4, 'UNLOCK VEG', 'WEST');
-    else addTask(4, 'MOVE TO VEG', 'POTS FULL', rooted);
+    else addTask(4, 'MOVE TO VEG', 'POTS FULL', rooted.length);
   }
 
   for (const pot of house.veg) {
     if (!vegOpen(pot)) continue;
+    const potTask = (rank, verb, place) => addTask(rank,verb,place,1,pot,pot.up?'LOFT':'HOUSE',pot.y+0.8);
     if (pot.room === 'center') {
-      if (pot.state === 'ready') addTask(1, 'COLLECT SEEDS', strainOf(pot.strain).short);
-      else if (pot.state === 'growing' && state.nutrients > 0) addTask(6, 'FEED SEED CROP', strainOf(pot.strain).short);
-      else if (pot.state === 'empty' && STRAIN_IDS.some((id) => STRAINS[id]?.hybrid && (state.seeds[id] | 0) > 0)) addTask(4, 'PLANT HYBRID', 'BREEDING LAB');
+      if (pot.state === 'ready') potTask(1, 'COLLECT SEEDS', strainOf(pot.strain).short);
+      else if (pot.state === 'growing' && state.nutrients > 0) potTask(6, 'FEED SEED CROP', strainOf(pot.strain).short);
+      else if (pot.state === 'empty' && STRAIN_IDS.some((id) => STRAINS[id]?.hybrid && (state.seeds[id] | 0) > 0)) potTask(4, 'PLANT HYBRID', 'BREEDING LAB');
       continue;
     }
-    if (pot.state === 'ready' && state.clones.length < 8) addTask(4, 'TAKE CLONE', strainOf(pot.strain).short);
-    else if (pot.state === 'veg' && state.nutrients > 0) addTask(6, 'FEED', 'VEG');
+    if (pot.state === 'ready' && state.clones.length < 8) potTask(4, 'TAKE CLONE', strainOf(pot.strain).short);
+    else if (pot.state === 'veg' && state.nutrients > 0) potTask(6, 'FEED', 'VEG');
   }
   if (house.vegCenter && state.genetics.length >= 2) addTask(5, 'CROSS GENETICS', 'BREEDING LAB');
 
@@ -2583,10 +2746,10 @@ function collectTasks() {
   if (hang) addTask(3, shed.hooks.some((h) => !h.item) ? 'HANG' : 'FREE A HOOK', 'SHED', hang);
   const readyJars = shed.hooks.filter((h) => h.item && h.item.dry >= 1).length;
   if (readyJars) addTask(1, 'JAR', 'SHED', readyJars);
-  const burps = shed.cureJars.filter((j) => j.item?.needsBurp && !j.item.burped && !j.item.missed).length;
+  const burps = shed.cureJars.filter(j => jarDue(j.item)).length;
   if (burps) addTask(0, 'BURP', 'SHED', burps);
 
-  const offer = motaInJars();
+  const offer = saleQuote(state.jars,order,seasonalMarketMultiplier(Math.floor(dayClock) + 1));
   if (offer.n > 0) addTask(5, 'SELL', 'STAND', offer.n);
 
   let emptyYard = 0;
@@ -2613,6 +2776,51 @@ function collectTasks() {
   if (!house.vegCenter && state.mota >= UNLOCK.vegCenter) addTask(7, 'UNLOCK BREEDING LAB', `${UNLOCK.vegCenter} MOTA`);
   if (!world.warehouse.owned && state.mota >= WAREHOUSE_PRICE) addTask(7, 'BUY WAREHOUSE', `${WAREHOUSE_PRICE} MOTA`);
 
+  // Grouped tasks retain every eligible location so the pin can advance.
+  for (const row of taskRows.values()) {
+    const point = (p, zone, label, height) => {
+      if (p) row.targets.push({point:p, zone, label, height, rank:row.rank});
+    };
+    switch (row.verb) {
+      case 'PLANT':
+        for (const [i, d] of slotsData.entries()) {
+          if (d.locked || d.state !== 'empty') continue;
+          const s = world.slots[i];
+          if (s.where === 'gh') {
+            if (world.greenhouse.owned) point(s,'GLASSHOUSE','Glasshouse');
+          } else point(s,'YARD',BED_NAMES[s.bed]);
+        }
+        if (world.warehouse.owned) whData.forEach((d,i) => {
+          if (!d.locked && d.state === 'empty') point(world.warehouse.slots[i],'WAREHOUSE','Warehouse');
+        });
+        break;
+      case 'JAR': case 'FREE A HOOK': case 'TRIM': case 'HANG': {
+        const empty = row.verb === 'TRIM' || row.verb === 'HANG';
+        if (empty && !!state.wet[0]?.trimmed !== (row.verb === 'HANG')) break;
+        if (!empty && !shed.cureJars.some(j => !j.item)) break;
+        for (const h of shed.hooks) if (empty ? !h.item : h.item?.dry >= 1) point(h,'SHED','Drying rack',1.9);
+        break;
+      }
+      case 'BURP':
+        for (const j of shed.cureJars) if (jarDue(j.item)) point(j,'SHED','Jar shelf',1.7);
+        break;
+      case 'FILL BUYER ORDER':
+        if (row.rank !== 1) break;
+        // Stock is ready for the same stand as regular sales.
+      case 'SELL': case 'BUY SEEDS': point(world.stand,'YARD','Farm stand',1.8); break;
+      case 'UNLOCK BOX':
+        world.scenery.spigots.forEach(tap => {
+          if (slotsData[tap.bed*4]?.locked) point(tap,'YARD',BED_NAMES[tap.bed],1.15);
+        });
+        break;
+      case 'UNLOCK MOTHER': point(house.mothers.find(m => m.locked),'HOUSE','Mother room',1.6); break;
+      case 'UNLOCK TUBES': point(house.trays.find(t => t.locked),'HOUSE','Clone room',1.8); break;
+      case 'UNLOCK VEG': point(house.veg.find(v => v.room === 'west'),'LOFT','West loft',4.3); break;
+      case 'CROSS GENETICS': case 'UNLOCK BREEDING LAB': point(house.breeder,'LOFT','Genetics lab',5.2); break;
+      case 'UNLOCK GLASSHOUSE': point(world.greenhouse.door,'YARD','Glasshouse'); break;
+      case 'BUY WAREHOUSE': point(world.lot,'YARD','Sale sign',1.4); break;
+    }
+  }
   return [...taskRows.values()].sort((a, b) => a.rank - b.rank || a.verb.localeCompare(b.verb));
 }
 
@@ -2629,10 +2837,74 @@ function setTasksOpen(open) {
   $('tasks-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
+let trackedVerb = '';
+let trackedPoint = null;
+const pinPosition = new THREE.Vector3();
+const pinRing = new THREE.Mesh(new THREE.RingGeometry(0.67,0.74,40),
+  new THREE.MeshBasicMaterial({color:0xffdf77, side:THREE.DoubleSide, depthWrite:false}));
+pinRing.rotation.x = -Math.PI/2;
+pinRing.visible = false;
+scene.add(pinRing);
+
+function trackTask(verb) {
+  trackedVerb = verb;
+  trackedPoint = null;
+  taskSig = '';
+  setTasksOpen(false);
+  if (!verb) {
+    $('route').classList.add('hidden');
+    $('waypoint').hidden = true;
+    pinRing.visible = false;
+  }
+}
+
+function guidePlayer() {
+  if (!trackedVerb) return;
+  const row = taskRows.get(trackedVerb);
+  let candidates = row?.targets.filter(t => t.rank === row.rank);
+  if (candidates?.length && (trackedVerb === 'BURP' || trackedVerb === 'JAR')) {
+    const score = ({point:{item}}) => trackedVerb === 'BURP' ? item.cure : item.dropped ? -1 : item.hold;
+    const soonest = Math.max(...candidates.map(score));
+    candidates = candidates.filter(t => score(t) === soonest);
+  }
+  const next = candidates && chooseTarget(candidates, P, trackedPoint);
+  if (!next) {
+    trackTask('');
+    return;
+  }
+  trackedPoint = next.point;
+  const goal = nextWaypoint(next,P,world);
+  const dx = goal.x-P.x, dz = goal.z-P.z, dist = Math.hypot(dx,dz);
+  const route = $('route'), pin = $('waypoint');
+  route.classList.remove('hidden');
+  const label = trackedVerb + ' · ' + goal.label;
+  if ($('route-label').textContent !== label) $('route-label').textContent = label;
+  const meters = dist < 1.1 ? 'NEAR' : Math.ceil(dist)+' m';
+  if ($('route-distance').textContent !== meters) $('route-distance').textContent = meters;
+  $('route-arrow').style.transform = 'rotate('+bearing(dx,dz,cam.yaw)+'rad)';
+  const visible = state.mode === 'play' && dist > 1.1;
+  pinRing.visible = visible;
+  pinRing.position.set(goal.x,world.groundHeight(goal.x,goal.z,goal.y)+0.09,goal.z);
+  if (next.point.patch) pinRing.position.y = Math.max(pinRing.position.y,goal.y+0.06);
+  pinRing.scale.setScalar(1+Math.sin(cam.t*4)*0.07);
+  pinPosition.set(goal.x,goal.y+0.48,goal.z).project(camera);
+  pin.hidden = !visible || pinPosition.z > 1 || Math.abs(pinPosition.x) > 0.96 || Math.abs(pinPosition.y) > 0.9;
+  if (!pin.hidden) {
+    pin.style.left = (50+50*pinPosition.x)+'%';
+    pin.style.top = (50-50*pinPosition.y)+'%';
+  }
+}
+
 function updateTasks() {
+  if (trackedVerb && state.mode !== 'play') {
+    pinRing.visible = false;
+    $('waypoint').hidden = true;
+    $('route').classList.add('hidden');
+  }
   if (!world || (state.mode !== 'play' && state.mode !== 'shop' && state.mode !== 'dress')) return;
   const rows = collectTasks();
-  const sig = rows.map((row) => `${row.rank}|${row.verb}|${taskPlace(row.places)}`).join('\n');
+  if (state.mode === 'play') guidePlayer();
+  const sig = rows.map((row) => `${row.targets.length}|${row.rank}|${row.verb}|${taskPlace(row.places)}`).join('\n');
   if (sig === taskSig) return;
   taskSig = sig;
   const list = $('tasks-list');
@@ -2655,7 +2927,19 @@ function updateTasks() {
     verb.textContent = `${row === rows[0] ? 'NEXT: ' : ''}${row.verb}`;
     const detail = document.createElement('span');
     detail.textContent = taskPlace(row.places);
-    li.append(verb, detail);
+    if (row.targets.length) {
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.dataset.verb = row.verb;
+      action.setAttribute('aria-pressed', String(trackedVerb === row.verb));
+      action.setAttribute('aria-label', (trackedVerb === row.verb ? 'Stop tracking ' : 'Track ')+row.verb+' '+detail.textContent);
+      action.append(verb,detail);
+      action.addEventListener('click', () => {
+        trackTask(trackedVerb === row.verb ? '' : row.verb);
+        action.blur();
+      });
+      li.append(action);
+    } else li.append(verb,detail);
     list.appendChild(li);
   }
 }
@@ -2817,6 +3101,8 @@ function paintMarks(root, d) {
 function paintBadge(entry, d, indoor) {
   const { el } = entry;
   const word = statusWord(d, indoor);
+  el.classList.toggle('thirsty', needsWater(d));
+  el.classList.toggle('ripe', d.state === 'ready' || d.state === 'ripening');
   el.querySelector('.h2o i').style.width = Math.round(Math.max(0, d.water) * 100) + '%';
   el.querySelector('.h2o').classList.toggle('dry', d.water <= 0);
   el.querySelector('.h2o').classList.toggle('thirst', d.water > 0 && d.water <= 0.7);
@@ -2830,7 +3116,7 @@ function paintBadge(entry, d, indoor) {
   grade.className = 'grade ' + (showGrade ? gradeOf(d) : '');
   paintMarks(el, d);
   const tag = el.querySelector('.tag');
-  tag.textContent = word.label;
+  tag.textContent = needsWater(d) ? 'WATER' : word.label;
   tag.className = 'tag ' + word.kind;
   const extra = el.querySelector('.extra');
   extra.textContent = word.extra && word.extra !== word.label ? word.extra : '';
@@ -2866,7 +3152,7 @@ function placeBadge(el, x, y, z) {
   const h = viewSize().h;
   const sx = (v3.x * 0.5 + 0.5) * w;
   const sy = (-v3.y * 0.5 + 0.5) * h;
-  if (sx < -80 || sy < -40 || sx > w + 80 || sy > h + 40) {
+  if (sx < 35 || sy < 48 || sx > w - 35 || sy > h - 8) {
     el.style.display = 'none';
     return;
   }
@@ -2878,7 +3164,7 @@ function updateBadges() {
   const playing = state.mode === 'play';
   const inWh = world.warehouse.contains(P.x, P.z);
   const inGh = world.greenhouse.owned && world.greenhouse.contains(P.x, P.z);
-  const indoors = inWh || inGh || world.house.contains(P.x, P.z);
+  const indoors = inWh || inGh || world.house.contains(P.x, P.z) || world.shed.contains(P.x, P.z);
   for (const entry of badges) {
     const d = entry.data[entry.i];
     const show = playing && d && d.state !== 'empty' && badgeFocus !== entry.where + ':' + entry.i && (entry.where === 'wh' ? inWh : entry.where === 'gh' ? inGh : !indoors);
@@ -2886,9 +3172,16 @@ function updateBadges() {
       entry.el.style.display = 'none';
       continue;
     }
+    const far = Math.hypot(P.x-entry.s.x,P.z-entry.s.z) > 5.5;
+    if (far && !needsWater(d) && d.state !== 'ripening' && d.state !== 'ready' && !nextTrain(d)) {
+      entry.el.style.display = 'none';
+      continue;
+    }
+    entry.el.classList.toggle('compact',far || cam.dist>26);
     paintBadge(entry, d, entry.where === 'wh');
-    const top = (PLANT_TOP[d.stage] || 0.7) + 0.55;
-    placeBadge(entry.el, entry.s.x, entry.s.y + top, entry.s.z);
+    const mesh = entry.where === 'wh' ? whMeshes[entry.i] : plantMeshes[entry.i];
+    const top = mesh.geometry.boundingBox.max.y * mesh.scale.y;
+    placeBadge(entry.el, entry.s.x, mesh.position.y + top + 0.28, entry.s.z);
   }
 }
 
@@ -2909,6 +3202,7 @@ function updateTarget() {
     ? st.kind === 'mother' && motherOpen(st.ref) && (!st.ref.state || st.ref.state === 'empty')
     : !!(plot && plot.d.state === 'empty' && !plot.d.locked && state.clones.length === 0);
   setStrainBar(plantingSeed);
+  showBatch(atStation ? st : null);
   if (atStation) {
     showStation(st);
     return -1;
@@ -2981,8 +3275,8 @@ function updateTarget() {
   } else {
     v3.set(s.x, s.y + 0.4 + d.stage * 0.35 + 0.8, s.z).project(camera);
     tip.style.display = 'block';
-    tip.style.left = ((v3.x * 0.5 + 0.5) * 100).toFixed(2) + '%';
-    tip.style.top = ((-v3.y * 0.5 + 0.5) * 100).toFixed(2) + '%';
+    tip.style.left = 'clamp(100px,' + ((v3.x * 0.5 + 0.5) * 100).toFixed(2) + '%,100% - 100px)';
+    tip.style.top = 'clamp(var(--tip-min),' + ((-v3.y * 0.5 + 0.5) * 100).toFixed(2) + '%,88%)';
     const band = d.state === 'ripening' ? trichomeBand(d.ripe || 0) : null;
     const spec = strainOf(d.strain);
     const word = statusWord(d, plot.where === 'wh');
@@ -3000,22 +3294,23 @@ function updateTarget() {
 }
 
 function showStation(st) {
-  marker.visible = true;
-  marker.position.set(st.x, (st.y || 0.08) + Math.sin(cam.t * 5) * 0.02, st.z);
+  marker.visible = !currentBatch;
+  marker.position.set(st.x, Math.max(st.y || 0.08, world.groundHeight(st.x,st.z,P.y)+0.06) + Math.sin(cam.t * 5) * 0.02, st.z);
   const scale = 1 + Math.sin(cam.t * 5) * 0.03;
   marker.scale.set(scale, 1, scale);
   const actLbl = touchUI ? 'TAP' : 'SPACE';
   const ui = stationUi(st, actLbl);
   setActLabel(ui.btn);
   setPrompt(ui.text);
+  $('tip-marks').style.display = 'none';
   if (!ui.tip) {
     tip.style.display = 'none';
     return;
   }
   v3.set(st.x, (st.y || 0.08) + 1.5, st.z).project(camera);
   tip.style.display = 'block';
-  tip.style.left = ((v3.x * 0.5 + 0.5) * 100).toFixed(2) + '%';
-  tip.style.top = ((-v3.y * 0.5 + 0.5) * 100).toFixed(2) + '%';
+  tip.style.left = 'clamp(100px,' + ((v3.x * 0.5 + 0.5) * 100).toFixed(2) + '%,100% - 100px)';
+  tip.style.top = 'clamp(var(--tip-min),' + ((-v3.y * 0.5 + 0.5) * 100).toFixed(2) + '%,88%)';
   $('tip-name').textContent = ui.tip.name;
   $('tip-water').style.width = ui.tip.water;
   $('tip-water').style.background = ui.tip.wet ? '#58b4ee' : '#d9534f';
@@ -3052,8 +3347,8 @@ function stationUi(st, actLbl) {
     let n = 0;
     for (let k = 0; k < 4; k++) {
       const d = slotsData[bed * 4 + k];
-      if (d.state === 'growing') growing++;
-      if (d.state === 'growing' && d.water <= 0.7) n++;
+      if (d.state === 'growing' || d.state === 'ripening') growing++;
+      if (needsWater(d)) n++;
     }
     if (!growing) return { text: 'NOTHING TO WATER', btn: 'ACT' };
     if (!n) return { text: 'BED IS WATERED', btn: 'ACT' };
@@ -3070,13 +3365,12 @@ function stationUi(st, actLbl) {
     if (!it) return { text: bud ? `${actLbl}  HANG ${bud.grade}` : 'HARVEST FIRST', btn: bud ? 'HANG' : 'ACT' };
     if (it.dry < 1) return { text: `DRYING ${Math.round(it.dry * 100)}% · ${it.grade}`, btn: 'ACT' };
     if (!world.shed.cureJars.some((j) => !j.item)) return { text: `DRY · ${it.grade} · JARS FULL`, btn: 'ACT' };
-    const left = Math.max(0, Math.ceil(HANG_GRACE - (it.hold || 0)));
-    return { text: `${actLbl}  JAR ${it.grade} · ${left > 0 ? `${left}s TO OVERDRY` : 'DRY READY'}`, btn: 'JAR' };
+    return { text: `${actLbl}  MOVE TO JAR`, btn: 'JAR' };
   }
   if (st.kind === 'jar') {
     const it = st.ref.item;
     const pct = Math.round((it?.cure || 0) * 100);
-    if (it?.needsBurp && !it.burped && !it.missed) return { text: (it?.cure || 0) <= 0.46 ? `${actLbl}  BURP NOW · PERFECT WINDOW` : `${actLbl}  BURP JAR`, btn: 'BURP' };
+    if (jarDue(it)) return { text: (it?.cure || 0) <= PERFECT_END ? `${actLbl}  BURP FOR BONUS` : `${actLbl}  BURP JAR`, btn: 'BURP' };
     if (it?.missed) return { text: `BURP MISSED · CURING ${pct}%`, btn: 'ACT' };
     if (!it?.burped && (it?.cure || 0) >= 0.2) return { text: `CURING ${pct}% · BURP SOON`, btn: 'ACT' };
     return { text: `CURING ${pct}% · ${it?.grade || ''}${it?.burped ? ' · BURPED' : ''}`, btn: 'ACT' };
@@ -3147,10 +3441,12 @@ function stationUi(st, actLbl) {
     return { text: `${actLbl}  TAKE ${name} CLONE`, btn: 'TAKE', tip: { name, water: '100%', grow: '100%', wet: true, grade: 'PLANT IT' } };
   }
   if (st.kind === 'stand') {
-    const offer = motaInJars();
-    if (offer.n > 0) return { text: `${actLbl}  SELL ${offer.n} JAR${offer.n > 1 ? 'S' : ''}  +${offer.mota} MOTA`, btn: 'SELL' };
-    if (seedTotal(state.seeds) < 4) return { text: `${actLbl}  BUY ${SEED_PACK.n} SEEDS  ${SEED_PACK.cost} MOTA`, btn: 'BUY' };
-    return { text: 'BRING CURED JARS', btn: 'ACT' };
+    const order = state.buyerOrder;
+    if (order && !order.claimed) {
+      const quote = orderQuote(state.jars,order,seasonalMarketMultiplier(order.day));
+      if (quote.ready) return { text: `${actLbl}  FARM STAND · ORDER +${quote.payout} MOTA`, btn:'TRADE' };
+    }
+    return { text: `${actLbl}  OPEN FARM STAND`, btn:'TRADE' };
   }
   if (st.kind === 'computer') return { text: `${actLbl}  USE COMPUTER`, btn: 'SHOP' };
   if (st.kind === 'breeder') {
@@ -3202,7 +3498,7 @@ function updateCamera(dt) {
   } else if (state.mode === 'play') {
     const W = world.warehouse;
     const inWh = W.contains(P.x, P.z) || (W.owned && W.open && Math.abs(P.z) < 1.35 && P.x > 22.2 && P.x < 24.8);
-    const indoor = P.z < -13.8 || inWh;
+    const indoor = P.z < -13.8 || inWh || world.shed.contains(P.x, P.z);
     cam.pitch += ((indoor ? 1.08 : 0.85) - cam.pitch) * k;
     let xLo = -11;
     let xHi = P.x > 10 ? 18 : 11;
@@ -3232,6 +3528,7 @@ function updateCamera(dt) {
   const cp = Math.cos(cam.pitch);
   camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * cam.dist, cam.target.y + Math.sin(cam.pitch) * cam.dist, cam.target.z + Math.cos(cam.yaw) * cp * cam.dist);
   camera.lookAt(cam.target);
+  camera.updateMatrixWorld();
 }
 
 let dayClock = 0.32;
@@ -3337,7 +3634,9 @@ function updateBuyerOrderHud() {
   }
   const stocked = state.jars[order.grade] | 0;
   const ready = stocked >= order.count;
-  el.textContent = `D${order.day} · ${order.grade} ×${order.count} · ${Math.min(stocked, order.count)}/${order.count} · +${order.bonus} BONUS`;
+  el.textContent = ready
+    ? `${order.grade} ×${order.count} · READY · +${orderQuote(state.jars,order,seasonalMarketMultiplier(order.day)).payout} MOTA`
+    : `D${order.day} · ${order.grade} · ${Math.min(stocked,order.count)}/${order.count} · +${order.bonus} BONUS`;
   root.classList.toggle('ready', ready);
   root.classList.remove('complete');
 }
@@ -3445,6 +3744,7 @@ function renderWeatherForecast(day = Math.floor(dayClock) + 1) {
     head.className = 'forecast-day-head';
     const date = document.createElement('b');
     date.textContent = `DAY ${forecast.day} · ${forecast.season}`;
+    row.dataset.weather = forecast.weather.id;
     const condition = document.createElement('strong');
     condition.textContent = forecast.weather.label;
     head.append(date, condition);
@@ -3474,6 +3774,7 @@ function updateWeatherHud(day = Math.floor(dayClock) + 1) {
   el.textContent = `${weather.label} · ${weather.detail}`;
   if (!$('weather-forecast')?.classList.contains('hidden')) renderWeatherForecast(day);
   el.dataset.weather = weather.id;
+  el.dataset.label = weather.label;
   el.title = `${weather.detail}. ${calendar.event.name}: ${calendar.event.detail} Outdoor growth multiplier ${weather.growth.toFixed(2)}; outdoor water use multiplier ${weather.waterUse.toFixed(2)}. Greenhouse and warehouse growing conditions are climate controlled.`;
   el.setAttribute('aria-label', `Day ${day} weather: ${weather.label}. ${weather.detail}. ${calendar.name}, ${calendar.event.name}.`);
 }
@@ -3534,30 +3835,56 @@ const SEASON_GROUND = {
   winter: new THREE.Color(0x74899a),
 };
 
-function updateDay(dt) {
+const SUN_DAY = new THREE.Color(0xfff1d6);
+const SUN_LOW = new THREE.Color(0xffa059);
+const MOON = new THREE.Color(0x97baff);
+const SKY_DAY = new THREE.Color(0xe2f2ff);
+const SKY_NIGHT = new THREE.Color(0x899fdf);
+const BOUNCE_DAY = new THREE.Color(0xffdca8);
+const BOUNCE_NIGHT = new THREE.Color(0x776598);
+
+function updateDay(dt, time) {
   if (!world || state.mode === 'loading') return;
   dayClock += dt / DAY_LEN;
   ensureBuyerOrder();
+  refreshMarket();
   const calendar = seasonForDay(Math.floor(dayClock) + 1);
+  const weather = weatherForDay(Math.floor(dayClock) + 1);
+  const fx = weatherEffect(weather);
+  weatherLayer.update(time, fx);
+  insectsActive = calendar.id !== 'winter' && fx.type === 'none';
   const t = dayClock % 1;
   const elev = Math.sin(t * Math.PI * 2);
   const az = t * Math.PI * 2 + Math.PI;
   const night = nightIntensity(t);
+  world.updateLandscape(time, calendar.id, !!weather.rain, night);
   const rising = Math.cos(t * Math.PI * 2) > 0;
   const warm = Math.max(0, 1 - Math.abs(elev) / 0.4) * (1 - night);
-  sun.position.set(Math.cos(az) * 40, 6 + Math.max(elev, 0) * 36, Math.sin(az) * 28);
-  sun.intensity = THREE.MathUtils.lerp(2.35, 0.22, night);
-  sun.color.setHex(warm > 0.45 ? 0xffb07a : night > 0.6 ? 0x9eb6dd : 0xfff0cf);
-  hemi.intensity = THREE.MathUtils.lerp(1.35, 0.5, night);
-  hemi.color.setHex(night > 0.55 ? 0x24345c : 0xe7f4ff);
-  hemi.groundColor.setHex(night > 0.55 ? 0x1a2414 : 0x7d9a52).lerp(SEASON_GROUND[calendar.id], 0.16);
-  fill.intensity = THREE.MathUtils.lerp(0.62, 0.12, night);
+  // A low, cool moon keeps silhouettes and shadows legible after sunset.
+  sun.position.set(6 + Math.cos(az) * 46, 14 + Math.max(elev, 0) * 33 + night * 16, 13 + Math.sin(az) * 16);
+  const overcast = weather.rain || weather.id === 'snow' ? 0.48 : weather.id === 'cloudy' ? 0.72 : 1;
+  sun.intensity = THREE.MathUtils.lerp(2.25 * overcast, 0.61, night);
+  sun.color.copy(SUN_DAY).lerp(SUN_LOW, warm).lerp(MOON, night);
+  hemi.intensity = THREE.MathUtils.lerp(1.27, 0.77, night);
+  hemi.color.copy(SKY_DAY).lerp(SKY_NIGHT, night);
+  hemi.groundColor.copy(BOUNCE_DAY).lerp(SEASON_GROUND[calendar.id], 0.34).lerp(BOUNCE_NIGHT, night);
+  fill.intensity = THREE.MathUtils.lerp(0.65, 0.18, night);
   post.uniforms.zenith.value.copy(COL_DAY_Z).lerp(COL_NIGHT_Z, night).lerp(SEASON_SKY[calendar.id], 0.12);
   post.uniforms.horizon.value.copy(COL_DAY_H).lerp(COL_DUSK_H, warm * 0.85).lerp(COL_NIGHT_H, night).lerp(SEASON_HORIZON[calendar.id], 0.12);
+  const mist = weather.id === 'fog' ? 1 : weather.id === 'haze' ? 0.45 : fx.type !== 'none' ? 0.6 : 0;
+  scene.fog.near = 96 - 71 * mist;
+  scene.fog.far = 190 - 103 * mist;
   scene.background.copy(post.uniforms.zenith.value);
   scene.fog.color.copy(post.uniforms.horizon.value);
   const glow = THREE.MathUtils.smoothstep(night, 0.2, 0.75);
-  for (const lamp of world.scenery?.night || []) lamp.intensity = glow * 2.3;
+  world.windowLight.opacity = glow * 0.84;
+  world.windowLight.visible = glow > 0.01;
+  world.scenery.updateHalos(glow, time);
+  for (const halo of world.stand.halos) {
+    halo.visible = glow > 0.03;
+    halo.scale.setScalar(1.65 * glow);
+  }
+  for (const lamp of world.scenery?.night || []) lamp.intensity = glow * 5.8;
   if (world.moonGarden?.glow) world.moonGarden.glow.intensity = glow * 1.45;
   let phase = 'DAY';
   if (elev < -0.02) phase = 'NIGHT';
@@ -3579,7 +3906,9 @@ function updateDay(dt) {
 let last = performance.now();
 let smokeT = 0;
 let pollenT = 0;
-let weatherT = 0;
+const weatherLayer = precipitation(coarse);
+scene.add(weatherLayer.mesh);
+let insectsActive = true;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -3606,7 +3935,7 @@ function frame(now) {
   }
   if (pressed.has('KeyH') && state.mode === 'play') toggleHelp();
   if (pressed.has('BracketLeft') || pressed.has('BracketRight')) {
-    const cur = pixelScale || autoScale();
+    const cur = pixelScale || 1;
     pixelScale = THREE.MathUtils.clamp(cur + (pressed.has('BracketRight') ? 1 : -1), 1, 5);
     writePreference('mm-pixel', pixelScale);
     resize();
@@ -3626,9 +3955,10 @@ function frame(now) {
   updatePlayer(dt);
   updatePlants(dt, time);
   updateShed(dt);
-  updateDay(dt);
-  butterflies.update(time);
-  fireflies.update(time, nightIntensity(dayClock % 1));
+  updateDay(dt, time);
+  const nightLevel = nightIntensity(dayClock % 1);
+  butterflies.update(time, insectsActive && nightLevel < 0.5);
+  fireflies.update(time, insectsActive ? nightLevel : 0);
   smokeT -= dt;
   if (smokeT <= 0 && world.house.roof.visible) {
     smokeT = 0.32;
@@ -3637,7 +3967,7 @@ function frame(now) {
   }
   // Slow, sparse pollen motes catch the changing light and add scale to the yard.
   pollenT -= dt;
-  if (pollenT <= 0 && state.mode !== 'loading') {
+  if (insectsActive && pollenT <= 0 && state.mode !== 'loading') {
     pollenT = 0.28;
     const night = $('clock')?.classList.contains('night');
     particles.emit({
@@ -3655,32 +3985,12 @@ function frame(now) {
       drag: 0.02,
     });
   }
-  // Forecast-driven precipitation makes the outdoor estate feel alive without touching crop simulation.
-  weatherT -= dt;
-  const conditions = weatherForDay(1 + Math.floor(dayClock));
-  const weatherFx = weatherEffect(conditions);
-  if (weatherFx.type !== 'none' && state.mode !== 'loading' && weatherT <= 0) {
-    weatherT = weatherFx.interval;
-    for (let i = 0; i < weatherFx.burst; i++) {
-      const snow = weatherFx.type === 'snow';
-      particles.emit({
-        x: (Math.random() - 0.5) * 38,
-        y: snow ? 5 + Math.random() * 4 : 8 + Math.random() * 4,
-        z: -8 + Math.random() * 27,
-        vx: (Math.random() - 0.5) * weatherFx.wind,
-        vy: snow ? -0.45 - Math.random() * 0.45 : -9 - Math.random() * 3,
-        vz: (Math.random() - 0.5) * weatherFx.wind,
-        life: snow ? 4.2 + Math.random() * 1.8 : 0.7 + Math.random() * 0.25,
-        size: snow ? 0.045 + Math.random() * 0.025 : 0.035,
-        color: weatherFx.color,
-        color2: snow ? 0xffffff : 0x8fb7d1,
-        g: 0,
-        drag: snow ? 0.08 : 0,
-      });
-    }
-  }
   particles.update(dt);
   updateCamera(dt);
+  if (!world.shed.roof.visible) {
+    for (const station of world.shed.hooks) station.meter?.group.quaternion.copy(camera.quaternion);
+    for (const station of world.shed.cureJars) station.meter?.group.quaternion.copy(camera.quaternion);
+  }
   updateTokens(time);
   updateTarget();
   updateBadges();
@@ -3777,7 +4087,7 @@ function pixelLabel() {
 }
 
 function stepPixels(dir) {
-  const cur = pixelScale || autoScale();
+  const cur = pixelScale || 1;
   pixelScale = THREE.MathUtils.clamp(cur + dir, 1, 5);
   writePreference('mm-pixel', pixelScale);
   resize();
@@ -4267,6 +4577,7 @@ function applyPlot(d, mesh, snap) {
   d.stage = Math.max(0, Math.min(4, snap.stage | 0));
   d.prog = Number(snap.prog) || 0;
   d.water = Number(snap.water) || 0;
+  if ('waterVis' in d) d.waterVis = growing ? THREE.MathUtils.clamp(d.water, 0, 1) : 0;
   d.stress = Number(snap.stress) || 0;
   d.age = Number(snap.age) || 0;
   d.ripe = Number(snap.ripe) || 0;
@@ -4277,7 +4588,7 @@ function applyPlot(d, mesh, snap) {
   d.trained = !!snap.trained;
   d.lollipop = !!snap.lollipop;
   d.pop = 0;
-  mesh.geometry = plantGeo(d.state === 'empty' ? 0 : d.stage, d.strain);
+  mesh.geometry = plantGeometry(d.state === 'empty' ? 0 : d.stage, d.strain, d);
   mesh.visible = d.state !== 'empty';
 }
 
@@ -4301,7 +4612,7 @@ function restoreItem(slot, snap) {
     needsBurp: !!snap.needsBurp,
     sealed: false,
   };
-  if (slot.nug) slot.mesh.geometry = world.shed.nugGeo[slot.item.strain] || world.shed.nugGeo.bd;
+  if (slot.nug) slot.mesh.geometry = harvestGeometry(slot.item.strain);
   slot.mesh.visible = true;
 }
 
@@ -4311,21 +4622,21 @@ function syncStationPlants() {
     mom.plant.visible = alive;
     if (!alive) continue;
     const stage = mom.state === 'mother' ? 2 : mom.stage || 0;
-    mom.plant.geometry = plantGeo(stage, mom.strain || 'bd');
+    mom.plant.geometry = plantGeometry(stage, mom.strain || 'bd');
     mom.plant.scale.setScalar(mom.state === 'mother' ? 1.2 : 0.5 + stage * 0.3);
   }
   for (const tray of world.house.trays) {
     const on = tray.state === 'rooting' || tray.state === 'ready';
     tray.plant.visible = on;
     if (!on) continue;
-    tray.plant.geometry = plantGeo(tray.state === 'ready' ? 1 : 0, tray.strain || 'bd');
+    tray.plant.geometry = plantGeometry(tray.state === 'ready' ? 1 : 0, tray.strain || 'bd');
     tray.plant.scale.setScalar(0.48);
   }
   for (const pot of world.house.veg) {
     const on = pot.state === 'veg' || pot.state === 'growing' || pot.state === 'ready';
     pot.plant.visible = on;
     if (!on) continue;
-    pot.plant.geometry = plantGeo(2, pot.strain || 'bd');
+    pot.plant.geometry = plantGeometry(2, pot.strain || 'bd');
     pot.plant.scale.setScalar(pot.state === 'ready' ? 0.9 : 0.72 + 0.18 * Math.min(1, (pot.t || 0) / VEG_TIME));
   }
 }
@@ -4347,11 +4658,12 @@ function blankPlots(list, meshes) {
     d.lollipop = false;
     d.pop = 0;
     meshes[i].visible = false;
-    meshes[i].geometry = plantGeo(0, 'bd');
+    meshes[i].geometry = plantGeometry(0, 'bd');
   });
 }
 
 function resetWorld() {
+  trackTask('');
   dayClock = 0.32;
   taskSig = '';
   state.seeds = starterSeeds();
@@ -4567,6 +4879,8 @@ function setIcon(btn, on) {
 }
 
 function setInv(open) {
+  if (open) setTasksOpen(false);
+  if (open) paintBag(state.strainPick);
   $('inv').classList.toggle('hidden', !open);
   setIcon($('btn-inv'), open);
 }
@@ -4795,64 +5109,113 @@ function bindBreeding() {
   $('breed-parent-b').addEventListener('change', updateBreedingPreview);
 }
 
-function renderShop() {
+let supply = SUPPLIES[0];
+let packs = 1;
+const thumbnails = new Map();
+
+function stockFor(item) {
+  if (item.kind === 'seed') return state.seeds[item.strain] || 0;
+  return item.kind === 'nutrient' ? state.nutrients : state.cubes;
+}
+
+// Render each stock item once with the bag camera. Reuse the result across visits.
+function supplyArt(item) {
+  if (thumbnails.has(item.id)) return thumbnails.get(item.id);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = ICON_SIZE;
+  const geo = item.kind === 'seed' ? cannabisSeedGeo(item.strain) : item.kind === 'nutrient' ? feedGeo : cubeGeo;
+  renderItem(ensureBagView(), {geo,material:voxelMaterial,ctx:canvas.getContext('2d'),frame:iconFrame(geo,1.02)},0.24);
+  thumbnails.set(item.id,canvas);
+  return canvas;
+}
+
+function updateQuote() {
+  const quote = supplyQuote(supply, packs, state.mota);
+  const label = supply.kind === 'seed' ? 'seed' : supply.kind === 'cube' ? 'cube' : 'bottle';
   $('shop-mota').textContent = String(state.mota | 0);
+  $('shop-selection').firstElementChild.textContent = supply.name;
+  $('shop-selection').lastElementChild.textContent = quote.units+' '+label+(quote.units === 1 ? '' : 's')+' · '+quote.cost+' MOTA';
+  $('pack-count').textContent = String(packs);
+  $('shop-less').disabled = packs <= 1;
+  $('shop-more').disabled = packs >= 99 || quote.cost + supply.cost > state.mota;
+  const pay = $('shop-pay');
+  pay.disabled = quote.shortfall > 0;
+  pay.textContent = quote.shortfall ? 'NEED '+quote.shortfall+' MORE MOTA' : 'BUY · '+quote.cost+' MOTA';
+  pay.setAttribute('aria-label',pay.textContent+' · '+supply.name+' ×'+quote.units);
+  for (const card of $('shop-rows').children) card.setAttribute('aria-pressed',String(card.dataset.item === supply.id));
+}
+
+function renderShop() {
+  const category = supply.kind === 'seed' ? 'seed' : 'gear';
+  for (const tab of $('shop').querySelectorAll('[data-category]')) tab.setAttribute('aria-pressed',String(tab.dataset.category === category));
   const root = $('shop-rows');
+  const top = root.scrollTop;
   root.replaceChildren();
   for (const item of SUPPLIES) {
-    const row = document.createElement('div');
-    row.className = 'shop-row';
-    const name = document.createElement('div');
-    name.className = 'shop-name';
-    const title = document.createElement('b');
-    title.textContent = item.name;
+    if ((item.kind === 'seed') !== (category === 'seed')) continue;
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.dataset.item = item.id;
+    card.style.setProperty('--tint',item.kind === 'seed' ? budHex(strainOf(item.strain).bud[0]) : '#94dbcc');
+    const art = document.createElement('span');
+    art.className = 'stock-art';
+    art.append(supplyArt(item));
+    const copy = document.createElement('span');
+    copy.className = 'stock-copy';
+    const name = document.createElement('strong');
+    name.textContent = item.name;
     const detail = document.createElement('span');
     detail.textContent = item.detail;
-    name.append(title, detail);
-    const cost = document.createElement('b');
-    cost.className = 'shop-cost';
-    cost.textContent = `${item.cost}`;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'tbtn';
-    btn.dataset.buy = item.id;
-    btn.textContent = state.mota >= item.cost ? 'BUY' : `NEED ${item.cost - state.mota}`;
-    btn.setAttribute('aria-label', `${item.name}: ${item.cost} MOTA`);
-    row.append(name, cost, btn);
-    root.append(row);
+    const stock = document.createElement('small');
+    stock.textContent = stockFor(item)+' in bag';
+    const price = document.createElement('b');
+    price.textContent = item.cost+' MOTA';
+    stock.append(price);
+    copy.append(name,detail,stock);
+    card.append(art,copy);
+    root.append(card);
   }
+  root.scrollTop = top;
+  updateQuote();
 }
 
 function openShop() {
   if (state.mode !== 'play') return true;
   state.mode = 'shop';
   P.cool = 0.25;
+  packs = 1;
+  $('receipt').textContent = '';
   $('shop').classList.remove('hidden');
   $('touch').classList.add('hidden');
   prompt.style.display = 'none';
   renderShop();
+  $('shop-rows').querySelector('[aria-pressed=true]')?.focus();
   return true;
 }
 
 function closeShop() {
   if (state.mode !== 'shop') return;
+  if (market.open) market.close();
   $('shop').classList.add('hidden');
   state.mode = 'play';
   if (touchUI) $('touch').classList.remove('hidden');
 }
 
-function buySupply(id) {
-  const item = SUPPLIES.find((s) => s.id === id);
-  if (!item) return;
-  if (state.mota < item.cost) return toast(`NEED ${item.cost - state.mota} MORE MOTA`);
-  state.mota -= item.cost;
-  if (item.kind === 'seed') state.seeds[item.strain] = (state.seeds[item.strain] | 0) + item.n;
-  else if (item.kind === 'nutrient') state.nutrients += item.n;
-  else state.cubes += item.n;
-  toast(`${item.name} ×${item.n} BOUGHT — ${state.mota} MOTA LEFT`, 'good');
+function buySupply(id, quantity = 1) {
+  const item = SUPPLIES.find(s => s.id === id);
+  if (!item || state.mode !== 'shop' || market.open) return false;
+  const quote = supplyQuote(item,quantity,state.mota);
+  if (!quote || quote.shortfall) return false;
+  state.mota -= quote.cost;
+  if (item.kind === 'seed') state.seeds[item.strain] = stockFor(item) + quote.units;
+  else if (item.kind === 'nutrient') state.nutrients += quote.units;
+  else state.cubes += quote.units;
+  $('receipt').textContent = item.name+' ×'+quote.units+' BOUGHT · '+state.mota+' MOTA LEFT';
+  packs = 1;
   updateHud();
   renderShop();
   markDirty();
+  return true;
 }
 
 function bindShop() {
@@ -4860,11 +5223,34 @@ function bindShop() {
     swallow(e);
     closeShop();
   });
-  $('shop-rows').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-buy]');
-    if (!btn) return;
-    swallow(e);
-    buySupply(btn.dataset.buy);
+  $('shop').addEventListener('keydown',e => {
+    if (e.key !== 'Tab') return;
+    const buttons = [...$('shop').querySelectorAll('button:not(:disabled)')];
+    const edge = e.shiftKey ? buttons[0] : buttons.at(-1);
+    if (document.activeElement === edge) {
+      e.preventDefault();
+      (e.shiftKey ? buttons.at(-1) : buttons[0]).focus();
+    }
+  });
+  $('shop').addEventListener('click',e => {
+    const btn = e.target.closest('button');
+    if (!btn || btn.disabled || state.mode !== 'shop') return;
+    if (btn.dataset.category) {
+      supply = SUPPLIES.find(s => (s.kind === 'seed') === (btn.dataset.category === 'seed'));
+      packs = 1;
+      renderShop();
+      $('shop-rows').scrollTop = 0;
+    } else if (btn.dataset.item) {
+      supply = SUPPLIES.find(s => s.id === btn.dataset.item);
+      packs = 1;
+    } else if (btn.id === 'shop-pay') {
+      buySupply(supply.id,packs);
+      return;
+    } else if (btn.id === 'shop-less') packs--;
+    else if (btn.id === 'shop-more') packs++;
+    else return;
+    $('receipt').textContent = '';
+    updateQuote();
   });
 }
 
@@ -4914,7 +5300,7 @@ function bindDress() {
     const open = panel.classList.contains('hidden');
     panel.classList.toggle('hidden', !open);
     $('weather').setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) renderWeatherForecast();
+    if (open) { setInv(false); renderWeatherForecast(); }
   });
   $('weather-forecast-close').addEventListener('click', (e) => {
     swallow(e);
@@ -4928,7 +5314,17 @@ function bindDress() {
       $('weather')?.setAttribute('aria-expanded', 'false');
     }
   });
+  for (const [id,verb] of [['rack-pin','JAR'],['shelf-pin','BURP']]) {
+    $(id).addEventListener('click',e => {
+      swallow(e);
+      trackTask(trackedVerb === verb ? '' : verb);
+      e.currentTarget.blur();
+    });
+  }
+  $('route').addEventListener('click', () => trackTask(''));
+  $('bag-close').addEventListener('click', () => setInv(false));
   $('tasks-toggle').addEventListener('click', () => {
+    setInv(false);
     setTasksOpen(!tasksOpen);
   });
   $('btn-league')?.addEventListener('click', () => {
@@ -4936,7 +5332,7 @@ function bindDress() {
     const open = panel.classList.contains('hidden');
     panel.classList.toggle('hidden', !open);
     $('btn-league').setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) renderGrowerLeague();
+    if (open) { setInv(false); renderGrowerLeague(); }
   });
   addEventListener('pointerdown', (e) => {
     if (!e.target.closest?.('#league-panel, #btn-league')) {
@@ -5028,6 +5424,7 @@ function boot() {
   bindTouch();
   bindDress();
   bindShop();
+  bindMarket();
   bindEnterprise();
   bindBreeding();
   bindWallet();

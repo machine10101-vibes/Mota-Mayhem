@@ -70,7 +70,7 @@ test('inventory can filter seeds, harvested goods, and supplies accessibly', () 
 
 
 test('thirsty ripening plants can be watered without losing their harvest window', () => {
-  const waterAction = main.indexOf("d.state === 'growing' || d.state === 'ripening'");
+  const waterAction = main.indexOf('} else if (needsWater(d)) {');
   const harvestAction = main.indexOf("} else if (d.state === 'ready' || d.state === 'ripening')");
   assert.ok(waterAction >= 0 && harvestAction > waterAction);
   assert.ok(main.includes("toast(d.state === 'ripening' ? 'FLOWER WATERED — RIPENING CONTINUES' : 'PLANT WATERED', 'good')"));
@@ -253,7 +253,7 @@ test('plant and task prompts expose simple actionable feedback', () => {
 
 
 test('postharvest stations explain progress and capacity', () => {
-  assert.ok(main.includes('TO OVERDRY'));
+  assert.ok(main.includes('batchClock(it,hook)'));
   assert.ok(main.includes('JARS FULL'));
   assert.ok(main.includes('CURED — READY TO SELL'));
 });
